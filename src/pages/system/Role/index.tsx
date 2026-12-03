@@ -1,7 +1,7 @@
+import { t as fm } from '@/shared/messages';
 import { PlusOutlined } from '@ant-design/icons';
 import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { PageContainer } from '@ant-design/pro-components';
-import { useIntl } from '@umijs/max';
 import { Button, Modal, Space } from 'antd';
 import { useRef, useState } from 'react';
 import { RoleFormModal } from '@/domains/iam/components/RoleFormModal';
@@ -19,8 +19,6 @@ import { useAsyncAction } from '@/shared/hooks/useAsyncAction';
 import { useProTableRequest } from '@/shared/hooks/useProTableRequest';
 
 export default function SystemRolePage() {
-  const { formatMessage } = useIntl();
-  const fm = (id: string) => formatMessage({ id });
   const actionRef = useRef<ActionType>();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<SysRole | null>(null);

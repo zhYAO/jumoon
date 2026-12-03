@@ -120,25 +120,6 @@ for (const item of MENU_ICON_CATALOG) {
   }
 }
 
-const FALLBACK_BY_PATH: Record<string, string> = {
-  '/home': 'DashboardOutlined',
-  '/analytics': 'BarChartOutlined',
-  '/assistant': 'RobotOutlined',
-  '/campaigns': 'ProjectOutlined',
-  '/creators': 'TeamOutlined',
-  '/cooperations': 'SolutionOutlined',
-  '/finance': 'WalletOutlined',
-  '/finance/payment-requests': 'FileTextOutlined',
-  '/finance/approvals': 'AuditOutlined',
-  '/finance/payments': 'BankOutlined',
-  '/system': 'SettingOutlined',
-  '/system/user': 'UserOutlined',
-  '/system/role': 'TeamOutlined',
-  '/system/menu': 'MenuOutlined',
-  '/system/dept': 'ApartmentOutlined',
-  '/system/operate-log': 'AuditOutlined',
-};
-
 export function normalizePath(path?: string | null): string {
   if (!path) return '';
   const trimmed = path.trim();
@@ -152,42 +133,6 @@ export function joinMenuPath(parentPath: string, path?: string | null): string {
   if (path.startsWith('/')) return normalizePath(path);
   if (!parentPath) return normalizePath(path);
   return normalizePath(`${parentPath}/${path}`);
-}
-
-export type MenuPathNode = {
-  path?: string | null;
-  icon?: string | null;
-  children?: MenuPathNode[];
-};
-
-export function collectMenuPaths(nodes: MenuPathNode[], parentPath = ''): Set<string> {
-  const set = new Set<string>();
-  for (const node of nodes) {
-    const fullPath = joinMenuPath(parentPath, node.path);
-    if (fullPath) set.add(fullPath);
-    if (node.children?.length) {
-      for (const childPath of collectMenuPaths(node.children, fullPath)) {
-        set.add(childPath);
-      }
-    }
-  }
-  return set;
-}
-
-export function collectIconByPath(nodes: MenuPathNode[], parentPath = ''): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const node of nodes) {
-    const fullPath = joinMenuPath(parentPath, node.path);
-    if (fullPath && node.icon) {
-      map.set(fullPath, node.icon);
-    }
-    if (node.children?.length) {
-      for (const [key, value] of collectIconByPath(node.children, fullPath)) {
-        map.set(key, value);
-      }
-    }
-  }
-  return map;
 }
 
 /** 把表单/数据库里的图标值收成目录中的标准名。未知值原样返回。 */
@@ -205,11 +150,4 @@ export function getMenuIconItem(raw?: string | null): MenuIconItem | null {
   const name = resolveMenuIconName(raw);
   if (!name) return null;
   return BY_NAME.get(name.toLowerCase()) || null;
-}
-
-export function iconNameForMenuPath(path: string, backend: Map<string, string>): string | null {
-  const normalized = normalizePath(path);
-  const fromBackend = backend.get(normalized);
-  if (fromBackend) return resolveMenuIconName(fromBackend);
-  return FALLBACK_BY_PATH[normalized] || null;
 }

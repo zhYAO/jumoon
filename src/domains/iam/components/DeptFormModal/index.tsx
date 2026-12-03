@@ -1,4 +1,4 @@
-import { useIntl } from '@umijs/max';
+import { t as fm } from '@/shared/messages';
 import { Form, Input, InputNumber, Modal, Select, TreeSelect } from 'antd';
 import { useEffect } from 'react';
 import { useDeptTree } from '../../hooks/useDeptTree';
@@ -22,8 +22,6 @@ export function DeptFormModal({
   onCancel,
   onSubmit,
 }: Props) {
-  const { formatMessage } = useIntl();
-  const fm = (id: string) => formatMessage({ id });
   const [form] = Form.useForm();
   const { tree } = useDeptTree({ enabled: open, enabledOnly: true });
 

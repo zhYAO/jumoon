@@ -38,7 +38,7 @@ export type LoginPayload = {
 
 export type TokenPayload = {
   accessToken: string;
-  refreshToken: string;
+  sessionId: string;
   expiresTime: string;
   mustChangePassword?: boolean;
 };
@@ -58,6 +58,7 @@ export type SysUser = {
   createdAt?: string | null;
   roleIds?: number[];
   roleNames?: string[];
+  passwordResetProtected?: boolean;
 };
 
 export type SysRole = {

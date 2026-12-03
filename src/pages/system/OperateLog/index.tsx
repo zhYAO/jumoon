@@ -1,6 +1,6 @@
+import { t as fm } from '@/shared/messages';
 import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { PageContainer } from '@ant-design/pro-components';
-import { useIntl } from '@umijs/max';
 import { Descriptions, Modal, Tag, message } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useRef } from 'react';
@@ -151,8 +151,6 @@ function showDetail(fm: Fm, row: SysOperateLog) {
 }
 
 export default function SystemOperateLogPage() {
-  const { formatMessage } = useIntl();
-  const fm: Fm = (id, values) => formatMessage({ id }, values);
   const actionRef = useRef<ActionType>();
 
   const request = useProTableRequest(

@@ -4,6 +4,7 @@
 export default {
   '/admin-api': {
     target: 'http://127.0.0.1:8000',
-    changeOrigin: true,
+    // 保留浏览器的 Origin，供 FastAPI 校验同源写请求。
+    changeOrigin: false,
   },
 };

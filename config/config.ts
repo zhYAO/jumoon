@@ -11,12 +11,6 @@ export default defineConfig({
   layout: {
     title: 'JUMOON',
   },
-  locale: {
-    default: 'zh-CN',
-    antd: true,
-    baseNavigator: false,
-    title: false,
-  },
   // Browser tab icon only (sidebar/login logos unchanged)
   favicons: ['/favicon.png'],
   routes,

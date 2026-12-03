@@ -3,15 +3,18 @@ export default [
     path: '/login',
     layout: false,
     component: './Login',
+    wrappers: ['@/domains/iam/components/StaffGate'],
   },
   {
     path: '/change-password',
     layout: false,
     component: './ChangePassword',
+    wrappers: ['@/domains/iam/components/StaffGate'],
   },
   {
     path: '/',
-    redirect: '/home',
+    component: './Entry',
+    hideInMenu: true,
   },
 
   // —— 一期平铺菜单：同一套模块，角色只影响可见数据 ——
@@ -22,9 +25,9 @@ export default [
     icon: 'DashboardOutlined',
   },
   {
-    name: '看板',
+    name: '财务看板',
     path: '/analytics',
-    component: './Analytics',
+    component: './Finance/Dashboard',
     icon: 'BarChartOutlined',
   },
   {
@@ -80,9 +83,9 @@ export default [
         icon: 'AuditOutlined',
       },
       {
-        name: '付款记录',
+        name: '付款管理',
         path: '/finance/payments',
-        component: './Payments',
+        component: './Finance/PaidPayments',
         icon: 'BankOutlined',
       },
       { path: '/finance', redirect: '/finance/payment-requests', hideInMenu: true },

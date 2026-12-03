@@ -1,0 +1,18 @@
+export default {
+  'layout.role.superAdmin': '超级管理员',
+  'layout.role.manager': '管理员',
+  'layout.role.executive': '老板',
+  'layout.role.pm': '项目经理',
+  'layout.role.bd': '商务 BD',
+  'layout.role.operator': '运营',
+  'layout.role.finance': '财务',
+  'layout.logout': '退出登录',
+  'layout.loggedOut': '已退出',
+  'layout.homeWelcome': '欢迎使用 JUMOON',
+  'layout.homeIntro': '业务管理系统前端架子已就绪（React + Umi Max + Ant Design Pro）。',
+  'layout.notFound': '页面不存在',
+  'layout.notFoundHint': '你访问的页面可能已移动，或链接有误。',
+  'layout.collapseMenu': '收起侧栏',
+  'layout.expandMenu': '展开侧栏',
+  'layout.backHome': '返回首页',
+};

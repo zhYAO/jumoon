@@ -1,41 +1,63 @@
-import { useCallback, useState } from 'react';
-import { history } from '@umijs/max';
+import { useState } from 'react';
+import { history, useModel } from '@umijs/max';
+import { message } from 'antd';
 import { authService } from '../services/authService';
-import type { LoginPayload, PermissionInfo } from '../types';
-import { clearTokens, getAccessToken, getRefreshToken, setTokens } from '@/shared/utils/storage';
+import type { LoginPayload, TokenPayload } from '../types';
+import { clearTokens, setSession } from '@/shared/utils/storage';
+import { withSessionLock } from '@/shared/api/authSession';
+import { t } from '@/shared/messages';
+
+const changeKey = 'jumoon.session.change';
+
+export function observeSessionChange(event: StorageEvent) {
+  if (event.key === changeKey) window.location.reload();
+}
+
+function notifySessionChange() {
+  localStorage.setItem(changeKey, crypto.randomUUID());
+}
 
 export function useAuth() {
   const [loading, setLoading] = useState(false);
+  const { refresh, setInitialState } = useModel('@@initialState');
 
-  const login = useCallback(async (payload: LoginPayload) => {
+  async function enter(issue: () => Promise<TokenPayload>) {
     setLoading(true);
     try {
-      const tokens = await authService.login(payload);
-      setTokens(tokens.accessToken, tokens.refreshToken);
-      return tokens;
+      const tokens = await withSessionLock(async () => {
+        const next = await issue();
+        setSession(next);
+        notifySessionChange();
+        return next;
+      });
+      await refresh();
+      history.replace(tokens.mustChangePassword ? '/change-password' : '/');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }
 
-  const logout = useCallback(async () => {
+  async function logout() {
+    setLoading(true);
     try {
-      const refresh = getRefreshToken();
-      if (getAccessToken()) {
-        await authService.logout(refresh || undefined);
-      }
-    } catch {
-      // ignore
+      await withSessionLock(async () => {
+        await authService.logout();
+        clearTokens();
+        notifySessionChange();
+      });
+      await setInitialState({ status: 'guest' });
+      history.replace('/login');
+      message.success(t('layout.loggedOut'));
     } finally {
-      clearTokens();
-      history.push('/login');
+      setLoading(false);
     }
-  }, []);
+  }
 
-  const fetchPermissionInfo = useCallback(async (): Promise<PermissionInfo | null> => {
-    if (!getAccessToken()) return null;
-    return authService.getPermissionInfo();
-  }, []);
-
-  return { loading, login, logout, fetchPermissionInfo };
+  return {
+    loading,
+    logout,
+    login: (data: LoginPayload) => enter(() => authService.login(data)),
+    changePassword: (data: { oldPassword: string; newPassword: string }) =>
+      enter(() => authService.changePassword(data)),
+  };
 }

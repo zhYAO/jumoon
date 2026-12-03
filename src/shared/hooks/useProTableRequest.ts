@@ -36,7 +36,7 @@ export function toPageQuery(params: ProTableQueryParams): PageQueryNormalized {
   return { pageNo, pageSize };
 }
 
-export type RunProTableRequestOptions<T, Q extends Record<string, unknown>> = {
+export type RunProTableRequestOptions<Q extends Record<string, unknown>> = {
   /** 把 ProTable 筛选项映射成后端查询字段（不含分页） */
   mapParams?: (params: ProTableQueryParams) => Q | Promise<Q>;
   /**
@@ -55,7 +55,7 @@ export type RunProTableRequestOptions<T, Q extends Record<string, unknown>> = {
 export async function runProTableRequest<T, Q extends Record<string, unknown> = Record<string, never>>(
   params: ProTableQueryParams,
   fetcher: (query: PageQuery & Q) => Promise<PageResult<T>>,
-  options?: RunProTableRequestOptions<T, Q>,
+  options?: RunProTableRequestOptions<Q>,
 ): Promise<ProTableRequestResult<T>> {
   try {
     const page = toPageQuery(params);
@@ -80,7 +80,7 @@ export async function runProTableRequest<T, Q extends Record<string, unknown> = 
  */
 export function useProTableRequest<T, Q extends Record<string, unknown> = Record<string, never>>(
   fetcher: (query: PageQuery & Q) => Promise<PageResult<T>>,
-  options?: RunProTableRequestOptions<T, Q>,
+  options?: RunProTableRequestOptions<Q>,
 ) {
   const fetcherRef = useRef(fetcher);
   const optionsRef = useRef(options);

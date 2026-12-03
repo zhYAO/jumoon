@@ -1,28 +1,37 @@
 import { useEffect, useState } from 'react';
 import { roleService } from '../services/roleService';
 
-export function useRoleOptions(enabled = true) {
+export function useRoleOptions(enabled: boolean) {
   const [options, setOptions] = useState<{ label: string; value: number }[]>([]);
   const [loading, setLoading] = useState(false);
+
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
     setLoading(true);
+    setFailed(false);
     roleService
-      .listAllSimple(true)
+      .listAllSimple(true, true)
       .then((list) => {
         if (!alive) return;
-        setOptions(list.map((r) => ({ label: `${r.name} (${r.code})`, value: r.id })));
+        setOptions(
+          list.map((r) => ({ label: r.name, value: r.id })),
+        );
       })
       .catch(() => {
-        if (alive) setOptions([]);
+        if (alive) {
+          setOptions([]);
+          setFailed(true);
+        }
       })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [enabled]);
+  }, [enabled, attempt]);
 
-  return { options, loading };
+  return { options, loading, failed, retry: () => setAttempt((n) => n + 1) };
 }

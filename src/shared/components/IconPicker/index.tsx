@@ -1,5 +1,5 @@
+import { t } from '@/shared/messages';
 import { CloseCircleFilled } from '@ant-design/icons';
-import { useIntl } from '@umijs/max';
 import { Button, Input, Popover } from 'antd';
 import { useMemo, useState } from 'react';
 import { MENU_ICON_CATALOG, getMenuIconItem, resolveMenuIconName } from '@/shared/icons/menuIcons';
@@ -12,10 +12,9 @@ type Props = {
 };
 
 export function IconPicker({ value, onChange, placeholder }: Props) {
-  const { formatMessage } = useIntl();
   const [open, setOpen] = useState(false);
   const [keyword, setKeyword] = useState('');
-  const resolvedPlaceholder = placeholder ?? formatMessage({ id: 'system.menu.pickIcon' });
+  const resolvedPlaceholder = placeholder ?? t('system.menu.pickIcon');
 
   const selected = getMenuIconItem(value);
   const selectedName = resolveMenuIconName(value);
@@ -36,7 +35,7 @@ export function IconPicker({ value, onChange, placeholder }: Props) {
     <div className={styles.panel}>
       <Input
         allowClear
-        placeholder={formatMessage({ id: 'system.menu.searchIcon' })}
+        placeholder={t('system.menu.searchIcon')}
         value={keyword}
         onChange={(e) => setKeyword(e.target.value)}
       />
@@ -59,7 +58,7 @@ export function IconPicker({ value, onChange, placeholder }: Props) {
             </button>
           );
         })}
-        {filtered.length === 0 && <div className={styles.empty}>{formatMessage({ id: 'system.menu.noIcon' })}</div>}
+        {filtered.length === 0 && <div className={styles.empty}>{t('system.menu.noIcon')}</div>}
       </div>
     </div>
   );
@@ -92,7 +91,7 @@ export function IconPicker({ value, onChange, placeholder }: Props) {
           type="button"
           className={styles.clear}
           onClick={() => onChange?.(undefined)}
-          aria-label={formatMessage({ id: 'system.menu.clearIcon' })}
+          aria-label={t('system.menu.clearIcon')}
         >
           <CloseCircleFilled />
         </button>

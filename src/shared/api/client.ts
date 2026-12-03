@@ -1,7 +1,8 @@
 import { message } from 'antd';
 import { request } from '@umijs/max';
-import { localeHeaders, t } from '@/i18n';
-import { AUTH_FREE_URLS, redirectToLogin, refreshAccessToken } from './authSession';
+import { t } from '@/shared/messages';
+import { AUTH_FREE_URLS, csrfHeaders, redirectToLogin, refreshAccessToken } from './authSession';
+import { getSession } from '@/shared/utils/storage';
 import type { ApiResult } from './types';
 
 /** 后端未登录/令牌失效：HTTP 200 + code 401 */
@@ -29,7 +30,7 @@ type RequestOptions = Record<string, any> & {
 type Attempt<T> = { res?: ApiResult<T>; unauthorized: boolean };
 
 async function call<T>(url: string, options?: Record<string, any>) {
-  const headers = { ...localeHeaders(), ...(options?.headers || {}) };
+  const headers = { ...(['POST', 'PUT', 'PATCH', 'DELETE'].includes(options?.method?.toUpperCase()) ? csrfHeaders : {}), ...(options?.headers || {}) };
   return request<ApiResult<T>>(url, { ...options, headers, skipErrorHandler: true });
 }
 
@@ -60,7 +61,7 @@ async function attempt<T>(
     return { res, unauthorized: res?.code === UNAUTHORIZED_CODE };
   } catch (e: any) {
     if (e?.response?.status === UNAUTHORIZED_CODE) {
-      return { unauthorized: true };
+      return { unauthorized: true, res: e.response.data };
     }
     if (isApiError(e)) throw e;
     const msg = e?.response?.data?.msg || e?.message || t('common.networkError');
@@ -77,21 +78,24 @@ async function attempt<T>(
  */
 export async function apiRequest<T>(url: string, options?: RequestOptions): Promise<T> {
   const { skipErrorToast, ...rest } = options || {};
+  const sessionId = getSession()?.sessionId;
   const first = await attempt<T>(url, rest, skipErrorToast);
   if (!first.unauthorized) {
     return unwrap<T>(first.res, skipErrorToast);
   }
 
-  const canRetry = !AUTH_FREE_URLS.includes(url);
-  if (canRetry && (await refreshAccessToken())) {
+  const reason = first.res?.msg || t('auth.sessionExpired');
+  if (AUTH_FREE_URLS.includes(url) || sessionId !== getSession()?.sessionId) {
+    throw new ApiError(reason, UNAUTHORIZED_CODE);
+  }
+  if (sessionId && await refreshAccessToken() && sessionId === getSession()?.sessionId) {
     const retry = await attempt<T>(url, rest, skipErrorToast);
     if (!retry.unauthorized) {
       return unwrap<T>(retry.res, skipErrorToast);
     }
   }
 
-  const reason = first.res?.msg || t('auth.sessionExpired');
-  redirectToLogin(reason);
+  if (sessionId === getSession()?.sessionId) redirectToLogin(reason);
   throw new ApiError(reason, UNAUTHORIZED_CODE);
 }
 

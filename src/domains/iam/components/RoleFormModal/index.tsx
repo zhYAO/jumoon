@@ -1,4 +1,4 @@
-import { useIntl } from '@umijs/max';
+import { t as fm } from '@/shared/messages';
 import { Form, Input, InputNumber, Modal, Select, TreeSelect } from 'antd';
 import { useEffect, useMemo } from 'react';
 import { useMenuTreeData } from '../../hooks/useMenuTreeData';
@@ -15,8 +15,6 @@ type Props = {
 };
 
 export function RoleFormModal({ open, editing, confirmLoading, onCancel, onSubmit }: Props) {
-  const { formatMessage } = useIntl();
-  const fm = (id: string) => formatMessage({ id });
   const [form] = Form.useForm();
   const { tree: menuTree } = useMenuTreeData(open);
   const { tree: deptTree } = useDeptTree({ enabled: open, enabledOnly: true });

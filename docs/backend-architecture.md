@@ -19,7 +19,7 @@
 2. **改造浏览器凭证。** 登录、续期和首次改密返回短时访问令牌，浏览器仅在内存持有，通过 Bearer 请求受保护资源。续期凭证使用不可预测的随机值，服务端只保存摘要、有效期和会话关联。签发和轮换通过 `Set-Cookie` 写入 Host-only、`Secure`、`HttpOnly`、`SameSite=Lax` 的 Cookie。续期与退出通过 Cookie 识别会话，响应体不返回续期凭证，认证响应设置 `Cache-Control: no-store`。删除前端持久化令牌逻辑，清理历史存储键。[当前令牌存储](../src/shared/utils/storage.ts) · [OWASP 会话管理](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
 3. **处理恢复与并发。** 从页面刷新和新标签打开时先尝试一次会话恢复。续期在服务端原子更新，前端协调跨标签并发，正常并发不会误撤销会话。授权请求最多重试一次。登录、续期和退出不参与自动续期重试。使用 Cookie 的写接口拒绝非允许来源，校验 `Origin` 并要求同源应用发送 CSRF 防护请求头或令牌。开发可通过同源代理联调，含 Cookie 的验收覆盖真实 HTTPS。[当前续期入口](../src/shared/api/authSession.ts) · [OWASP CSRF 防护](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
 4. **使撤销即时生效。** 访问令牌关联服务端会话。每次鉴权校验会话有效性和用户状态。退出撤销当前会话并清理 Cookie，停用账号、管理员重置密码撤销全部相关会话。旧访问令牌即使尚未过期也会被拒绝。首次改密期间，后端仅放行完成改密和管理当前会话所需的接口。改密成功时撤销原受限会话并签发新会话。服务端使用 Argon2id 保存密码，限制登录尝试，从受控配置初始化首位管理员，生产禁用默认口令。[系统管理产品手册](系统管理产品手册.md) · [OWASP 密码存储](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
-5. **用真实权限保护业务。** 按当前员工身份检查操作权限、对象可见范围和字段暴露范围，包括直接请求详情或写接口。角色数据范围按产品手册合并，业务归属以真实用户 ID 表示。未接入真实后端与权限校验的 Mock 写入页面在生产隔离，覆盖菜单和直接路由。
+5. **用真实权限保护业务。** 按当前员工身份检查操作权限、对象可见范围和字段暴露范围，包括直接请求详情或写接口。数据范围取员工各启用岗位的并集，业务归属以真实用户 ID 表示。未接入真实后端与权限校验的 Mock 写入页面在生产隔离，覆盖菜单和直接路由。
 
 ## 数据与付款
 

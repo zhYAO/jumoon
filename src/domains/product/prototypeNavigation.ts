@@ -225,10 +225,6 @@ export function getPrototypeRole(): PrototypeRole {
   return PROTOTYPE_ROLES.some((r) => r.value === stored) ? stored! : 'business';
 }
 
-export function setPrototypeRole(role: PrototypeRole) {
-  if (typeof window !== 'undefined') window.localStorage.setItem(PROTOTYPE_ROLE_STORAGE_KEY, role);
-}
-
 export function getPrototypeRoleMeta(role = getPrototypeRole()) {
   return PROTOTYPE_ROLES.find((item) => item.value === role) || PROTOTYPE_ROLES[0];
 }
@@ -243,39 +239,6 @@ export function canRoleSeeModule(role: PrototypeRole, path: string) {
   // 未登记的路径（如系统管理子项）默认可见，由其它规则处理
   if (!module) return true;
   return module.roles.includes(role as BusinessRole);
-}
-
-type LayoutMenu = { path?: string; children?: LayoutMenu[]; [key: string]: any };
-
-export function isProductPrototypePath(path: string) {
-  return MODULE_BY_PATH.has(path);
-}
-
-/**
- * 按角色裁剪侧栏目录。
- * 系统管理：仅老板 / 全局架构。
- */
-export function filterMenusForPrototypeRole(menuData: LayoutMenu[], role = getPrototypeRole()) {
-  const walk = (items: LayoutMenu[]): LayoutMenu[] =>
-    items.flatMap((item) => {
-      if (item.path === '/system' && role !== 'executive' && role !== 'architecture') return [];
-
-      const children = item.children?.length ? walk(item.children) : undefined;
-
-      // 有子菜单：只保留仍有子项的父级
-      if (item.children?.length) {
-        if (!children?.length) return [];
-        return [{ ...item, children }];
-      }
-
-      // 叶子：按模块角色表过滤
-      if (item.path && MODULE_BY_PATH.has(item.path) && !canRoleSeeModule(role, item.path)) {
-        return [];
-      }
-
-      return [{ ...item, children }];
-    });
-  return walk(menuData);
 }
 
 export function modulesForRole(role = getPrototypeRole()) {

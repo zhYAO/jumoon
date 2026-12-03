@@ -10,19 +10,6 @@ const historyReplace = vi.fn();
 vi.mock('@umijs/max', () => ({
   request: (...args: any[]) => request(...args),
   history: { replace: (...args: any[]) => historyReplace(...args) },
-  getLocale: () => 'zh-CN',
-  setLocale: () => undefined,
-  getIntl: () => ({
-    formatMessage: ({ id }: { id: string }) =>
-      (
-        {
-          'common.requestFailed': '请求失败',
-          'common.responseInvalid': '接口响应异常',
-          'common.networkError': '网络异常',
-          'auth.sessionExpired': '登录已过期，请重新登录',
-        } as Record<string, string>
-      )[id] || id,
-  }),
 }));
 
 vi.mock('antd', () => ({
@@ -31,7 +18,7 @@ vi.mock('antd', () => ({
 
 import { apiRequest, isApiError } from '@/shared/api/client';
 import { REFRESH_TOKEN_KEY, TOKEN_KEY } from '@/shared/constants/storage';
-import { getAccessToken, setTokens, takeLogoutReason } from '@/shared/utils/storage';
+import { clearTokens, getAccessToken, setSession, takeLogoutReason } from '@/shared/utils/storage';
 
 const URL = '/admin-api/system/user/page';
 const LOGIN_URL = '/admin-api/system/auth/login';
@@ -48,7 +35,7 @@ function mockRefreshResponse(body: any, ok = true) {
 beforeEach(() => {
   request.mockReset();
   historyReplace.mockReset();
-  setTokens('old-access', 'valid-refresh');
+  setSession({ accessToken: 'old-access', sessionId: 'test-session', expiresTime: '' });
 });
 
 describe('apiRequest', () => {
@@ -77,7 +64,7 @@ describe('apiRequest', () => {
     request
       .mockResolvedValueOnce(errBody(401, '未登录或登录已过期'))
       .mockResolvedValueOnce(okBody({ list: [1], total: 1 }));
-    mockRefreshResponse(okBody({ accessToken: 'new-access', refreshToken: 'new-refresh' }));
+    mockRefreshResponse(okBody({ accessToken: 'new-access', sessionId: 'test-session' }));
 
     await expect(apiRequest(URL)).resolves.toEqual({ list: [1], total: 1 });
     expect(request).toHaveBeenCalledTimes(2);
@@ -89,13 +76,13 @@ describe('apiRequest', () => {
     request
       .mockRejectedValueOnce({ response: { status: 401 } })
       .mockResolvedValueOnce(okBody('ok'));
-    mockRefreshResponse(okBody({ accessToken: 'new-access', refreshToken: 'new-refresh' }));
+    mockRefreshResponse(okBody({ accessToken: 'new-access', sessionId: 'test-session' }));
 
     await expect(apiRequest(URL)).resolves.toBe('ok');
     expect(request).toHaveBeenCalledTimes(2);
   });
 
-  it('续期失败时清 token 并带 redirect 回登录页', async () => {
+  it('续期失败时清 token 并 回登录页', async () => {
     request.mockResolvedValue(errBody(401, '未登录或登录已过期'));
     mockRefreshResponse(errBody(401, '刷新令牌无效或已过期'));
 
@@ -103,21 +90,21 @@ describe('apiRequest', () => {
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
     expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
     expect(historyReplace).toHaveBeenCalledWith(
-      '/login?redirect=%2Fsystem%2Fuser',
+      '/login',
     );
   });
 
   it('续期成功但重试仍未授权时也回登录页，不会静默失败', async () => {
     request.mockResolvedValue(errBody(401, '未登录或登录已过期'));
-    mockRefreshResponse(okBody({ accessToken: 'new-access', refreshToken: 'new-refresh' }));
+    mockRefreshResponse(okBody({ accessToken: 'new-access', sessionId: 'test-session' }));
 
     await expect(apiRequest(URL)).rejects.toThrow('未登录或登录已过期');
     expect(request).toHaveBeenCalledTimes(2);
     expect(historyReplace).toHaveBeenCalled();
   });
 
-  it('没有 refreshToken 时不发续期请求，直接回登录页', async () => {
-    localStorage.clear();
+  it('没有员工会话时不发续期请求，直接回登录页', async () => {
+    clearTokens();
     request.mockResolvedValue(errBody(401, '未登录或登录已过期'));
     const fetchMock = mockRefreshResponse(okBody({}));
 
@@ -135,6 +122,7 @@ describe('apiRequest', () => {
     ).rejects.toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledTimes(1);
+    expect(historyReplace).not.toHaveBeenCalled();
   });
 
   it('并发 401 只触发一次续期', async () => {
@@ -143,7 +131,7 @@ describe('apiRequest', () => {
       return calls <= 3 ? errBody(401, '过期') : okBody(`retry-${url}-${!!options}`);
     });
     const fetchMock = mockRefreshResponse(
-      okBody({ accessToken: 'new-access', refreshToken: 'new-refresh' }),
+      okBody({ accessToken: 'new-access', sessionId: 'test-session' }),
     );
 
     const results = await Promise.all([
@@ -177,6 +165,26 @@ describe('apiRequest', () => {
       expect((e as Error).message).toBe('boom');
     }
     expect(getAccessToken()).toBe('old-access');
+    expect(historyReplace).not.toHaveBeenCalled();
+  });
+
+  it('续期时网络中断会保留身份，可在连接恢复后重试', async () => {
+    request.mockResolvedValue(errBody(401, '过期'));
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('网络中断')));
+    await expect(apiRequest(URL)).rejects.toThrow('网络中断');
+    expect(getAccessToken()).toBe('old-access');
+    expect(historyReplace).not.toHaveBeenCalled();
+  });
+
+  it('迟到的鉴权失败不会用新员工身份重复旧请求', async () => {
+    request.mockImplementationOnce(async () => {
+      setSession({ accessToken: 'other-access', sessionId: 'other', expiresTime: '' });
+      return errBody(401, '旧会话结束');
+    });
+    const refresh = mockRefreshResponse(okBody({}));
+    await expect(apiRequest(URL)).rejects.toThrow('旧会话结束');
+    expect(refresh).not.toHaveBeenCalled();
+    expect(getAccessToken()).toBe('other-access');
     expect(historyReplace).not.toHaveBeenCalled();
   });
 

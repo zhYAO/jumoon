@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import routes from '../config/routes';
 import {
   canRoleSeeModule,
-  filterMenusForPrototypeRole,
   getProductModule,
   modulesForRole,
 } from '@/domains/product/prototypeNavigation';
@@ -28,19 +27,4 @@ describe('prototype product navigation', () => {
     expect(canRoleSeeModule('operator', '/finance/approvals')).toBe(false);
   });
 
-  it('角色菜单移除无权限叶子', () => {
-    const menu = [
-      { path: '/home', name: '工作台' },
-      {
-        path: '/finance',
-        name: '财务管理',
-        children: [
-          { path: '/finance/payment-requests', name: '付款申请' },
-          { path: '/finance/approvals', name: '财务审批' },
-        ],
-      },
-    ];
-    const visible = filterMenusForPrototypeRole(menu, 'operator');
-    expect(visible[1].children?.map((item) => item.path)).toEqual(['/finance/payment-requests']);
-  });
 });

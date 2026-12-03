@@ -1,4 +1,4 @@
-import { useIntl } from '@umijs/max';
+import { t as fm } from '@/shared/messages';
 import { Form, Input, InputNumber, Modal, Select, TreeSelect } from 'antd';
 import { useEffect } from 'react';
 import { useMenuTreeData } from '../../hooks/useMenuTreeData';
@@ -24,8 +24,6 @@ export function MenuFormModal({
   onCancel,
   onSubmit,
 }: Props) {
-  const { formatMessage } = useIntl();
-  const fm = (id: string) => formatMessage({ id });
   const [form] = Form.useForm();
   const { tree } = useMenuTreeData(open);
   const type = Form.useWatch('type', form);

@@ -11,9 +11,10 @@ export const roleService = {
   get(id: number) {
     return apiRequest<SysRole>(`${BASE}/get`, { method: 'GET', params: { id } });
   },
-  listAllSimple(silent = false) {
+  listAllSimple(silent = false, assignable = false) {
     return apiRequest<{ id: number; name: string; code: string }[]>(`${BASE}/list-all-simple`, {
       method: 'GET',
+      params: assignable ? { assignable: true } : undefined,
       skipErrorToast: silent,
     });
   },

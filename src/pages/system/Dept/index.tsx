@@ -1,7 +1,7 @@
+import { t as fm } from '@/shared/messages';
 import { PlusOutlined } from '@ant-design/icons';
 import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { PageContainer, ProTable } from '@ant-design/pro-components';
-import { useIntl } from '@umijs/max';
 import { Button, Modal, Space } from 'antd';
 import { useRef, useState } from 'react';
 import { Permission } from '@/shared/components/Permission';
@@ -12,8 +12,6 @@ import { deptService } from '@/domains/iam/services/deptService';
 import type { SysDept } from '@/domains/iam/types';
 
 export default function SystemDeptPage() {
-  const { formatMessage } = useIntl();
-  const fm = (id: string) => formatMessage({ id });
   const actionRef = useRef<ActionType>();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<SysDept | null>(null);
