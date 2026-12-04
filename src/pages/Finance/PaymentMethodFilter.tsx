@@ -9,7 +9,7 @@ export default function PaymentMethodFilter({ value, apply }: { value?: string; 
   const [draft, setDraft] = useState<string[]>([]);
   const label = (method: string) => method === 'Bank' ? '银行付款' : method;
   const selected = value ? value.split(',') : [];
-  const content = <div className={styles.methodOptions}>
+  const content = <div className={`${styles.methodOptions} jumoon-checkbox-options`}>
     <strong>选择付款方式</strong>
     <Checkbox.Group value={draft} onChange={values => setDraft(methods.filter(method => values.includes(method)))}>
       {methods.map(method => <Checkbox key={method} value={method}>{label(method)}</Checkbox>)}

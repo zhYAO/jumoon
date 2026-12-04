@@ -1,40 +1,3 @@
-.create {
-  :global(.ant-modal-content) {
-    padding: 24px 26px 16px;
-    border-radius: 12px;
-  }
-  :global(.ant-modal-title) {
-    color: #1b2144;
-    font-size: 26px;
-    line-height: 34px;
-  }
-  :global(.ant-modal-close) {
-    width: 44px;
-    height: 44px;
-    right: 22px;
-    top: 18px;
-    background: #f7f8fb;
-  }
-  :global(.ant-modal-footer) {
-    margin: 44px -26px 0;
-    padding: 14px 26px 0;
-    border-top: 1px solid #dde2eb;
-  }
-  :global(.ant-modal-footer button) {
-    min-width: 90px;
-    height: 44px;
-    border-radius: 7px;
-  }
-  :global(.ant-modal-footer .ant-btn-primary) {
-    min-width: 110px;
-  }
-}
-.hint {
-  color: #505a70;
-  margin: 4px 0 18px;
-  font-size: 14px;
-  line-height: 22px;
-}
 .fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -58,8 +21,5 @@
 @media (max-width: 600px) {
   .fields {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .create :global(.ant-modal-footer) {
-    margin-top: 24px;
   }
 }

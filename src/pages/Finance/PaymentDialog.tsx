@@ -4,7 +4,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { isApiError } from '@/shared/api/client';
 import styles from './index.less';
 import dayjs, { type Dayjs } from 'dayjs';
-import { readFile, requests, saveFile, states, type ActionBody, type ProjectOption, type RequestDetail } from '@/domains/finance/requests';
+import { downloadPaymentFile, readFile, requests, states, type ActionBody, type PaymentFilePurpose, type ProjectOption, type RequestDetail } from '@/domains/finance/requests';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
 import PaymentForm, { AttachmentField, type FormFields } from './PaymentForm';
 
@@ -27,10 +27,15 @@ function DetailGroup({ title, fields }: { title: string; fields: [string, ReactN
 }
 
 function PaymentRecord({ detail, full }: { detail: RequestDetail; full: boolean }) {
-  function attachment(purpose: string, label: string) {
+  const payeeInfo = detail.payeeInfo ? <span className={styles.payeeInfo}>{detail.payeeInfo}</span> : '未记录';
+  function attachmentLink(file: RequestDetail['files'][number]) {
+    const label = file.purpose === 'receipt' ? '查看付款凭证' : '查看合作附件';
+    return <Button key={file.purpose} type="link" onClick={() => downloadPaymentFile(detail.id, file.purpose)}>
+      {label} · {file.name}</Button>;
+  }
+  function attachment(purpose: PaymentFilePurpose) {
     const file = detail.files.find(item => item.purpose === purpose);
-    return file ? <Button type="link" onClick={async () => saveFile(await requests.file(detail.id, purpose))}>
-      {label} · {file.name}</Button> : '未上传';
+    return file ? attachmentLink(file) : '未上传';
   }
   if (full) {
     const paid = detail.state === 'paid';
@@ -45,26 +50,25 @@ function PaymentRecord({ detail, full }: { detail: RequestDetail; full: boolean 
       ]} />
       <DetailGroup title="付款资料" fields={[
         ['收款人', detail.creatorName], ['红人国家', detail.country], ['付款金额', detail.amount], ['付款币种', detail.currency],
-        ['付款方式', detail.method], ['项目名称', detail.project], ['红人付款信息', detail.payeeInfo || (detail.hasPayeeInfo ? '已录入 · 已脱敏' : '未记录')],
+        ['付款方式', detail.method], ['项目名称', detail.project], ['红人付款信息', payeeInfo],
         ['备注', detail.remark],
       ]} />
       <DetailGroup title="归档信息" fields={[
         ['发起时间', time(detail.createdAt)], ['完成时间', time(detail.paidAt)],
         ['合作月份/完成月份', [detail.cooperationMonth || '—', detail.paidAt ? dayjs(detail.paidAt).format('YYYY-MM') : '—'].join(' / ')],
         ['日期', detail.paidAt && dayjs(detail.paidAt).format('YYYY-MM-DD')],
-        ['达人合作截图', attachment('cooperation', '查看合作附件')], ['付款凭证（如有）', attachment('receipt', '查看付款凭证')],
+        ['达人合作截图', attachment('cooperation')], ['付款凭证（如有）', attachment('receipt')],
       ]} />
     </div>;
   }
-  const fields = [
+  const fields: [string, ReactNode][] = [
     ['申请编号',detail.applicationNo],['申请状态',states[detail.state]],['收款人',detail.creatorName],['发起人',detail.applicant],
     ['付款方式',detail.method],['付款金额',detail.currency + ' ' + detail.amount],['项目名称',detail.project],
-    ['红人付款信息',detail.payeeInfo || (detail.hasPayeeInfo ? '已录入 · 已脱敏' : '未记录')],
+    ['红人付款信息',payeeInfo],
   ];
   return <><Descriptions title="申请及收款资料" column={2} size="small" items={fields.map(([label,value]) => ({
     key: label, label,children:value || '—',
-  }))} /><Space wrap>{detail.files.map(file => <Button key={file.purpose} type="link" onClick={async () => saveFile(await requests.file(detail.id,file.purpose))}>
-    {file.purpose === 'receipt' ? '查看付款凭证' : '查看合作附件'} · {file.name}</Button>)}</Space></>;
+  }))} /><Space wrap>{detail.files.map(attachmentLink)}</Space></>;
 }
 function Editor({ mode, detail, projects, close, saved, stale }: Props & { detail?: RequestDetail; stale?: () => void }) {
   const [reason,setReason] = useState('');

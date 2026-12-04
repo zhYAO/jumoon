@@ -30,7 +30,7 @@ export function UserFormModal({
   return (
     <Modal
       title={fm('system.user.create')}
-      className={styles.create}
+      className="jumoon-dialog"
       styles={{ mask: { backgroundColor: 'rgba(27, 33, 68, 0.36)' } }}
       centered
       width={710}
@@ -52,7 +52,7 @@ export function UserFormModal({
       }}
       destroyOnClose
     >
-      <p className={styles.hint}>{fm('system.user.createHint')}</p>
+      <p className="jumoon-dialog-hint">{fm('system.user.createHint')}</p>
       <Form name="employeeForm" form={form} layout="vertical" className={styles.fields}>
         <Form.Item
           name="email"

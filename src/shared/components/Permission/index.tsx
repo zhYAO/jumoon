@@ -1,21 +1,16 @@
 import { useAccess } from '@umijs/max';
 import type { ReactNode } from 'react';
+import type { AccessMap } from '@/domains/iam/utils/accessFactory';
 
 type Props = {
-  /** access.ts 返回的 key，如 canUserCreate */
-  accessKey: string;
+  accessKey: keyof AccessMap;
   children: ReactNode;
-  fallback?: ReactNode;
 };
 
 /**
- * 功能权限闸门：无权限时不渲染 children（或渲染 fallback）。
- * 真正安全边界仍在后端 permission 校验。
+ * 按前端权限隐藏操作，服务端仍独立校验请求权限。
  */
-export function Permission({ accessKey, children, fallback = null }: Props) {
-  const access = useAccess() as Record<string, boolean>;
-  if (!access?.[accessKey]) {
-    return <>{fallback}</>;
-  }
-  return <>{children}</>;
+export function Permission({ accessKey, children }: Props) {
+  const access = useAccess();
+  return access?.[accessKey] ? <>{children}</> : null;
 }

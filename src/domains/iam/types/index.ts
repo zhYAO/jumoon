@@ -79,17 +79,20 @@ export type SysRole = {
   dataScopeDeptIds?: number[];
 };
 
+export type OperateLogModuleCode = 'user' | 'payment';
+
 export type SysOperateLog = {
   id: number;
   userEmail: string;
   userNickname: string | null;
-  nicknameFromProfile: boolean;
   userIp: string | null;
+  moduleCode?: OperateLogModuleCode;
   module: string;
   actionName: string;
   target: string;
   resultCode: number;
   createdAt: string;
+  projectName?: string | null;
   changes?: string | null;
 };
 

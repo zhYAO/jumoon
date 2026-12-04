@@ -1,0 +1,50 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import PaymentsWorkspace from '@/pages/Finance/PaymentsWorkspace';
+
+const route = vi.hoisted(() => ({
+  search: '',
+  access: { canRequestPayment: true, canReviewPayment: true, canExportPayments: true },
+}));
+
+vi.mock('@umijs/max', () => ({
+  history: { replace: vi.fn() },
+  useAccess: () => route.access,
+  useLocation: () => ({ pathname: '/finance/payments', search: route.search }),
+  useModel: () => ({}),
+}));
+
+function renderPayments(search = '', canRequestPayment = true, canReviewPayment = true) {
+  route.search = search;
+  route.access.canRequestPayment = canRequestPayment;
+  route.access.canReviewPayment = canReviewPayment;
+  return renderToStaticMarkup(createElement(PaymentsWorkspace));
+}
+
+describe('付款管理页签', () => {
+  it('将全部记录排在我的申请之后', () => {
+    const html = renderPayments();
+    const tabs = [...html.matchAll(/role="tab"[^>]*>([^<]+)<\/div>/g)].map(match => match[1]);
+    expect(tabs).toEqual(['我的申请', '全部记录', '待处理', '已付款']);
+  });
+
+  it('财务仍默认进入待处理', () => {
+    const html = renderPayments('', false);
+    expect(html).toMatch(/aria-selected="true"[^>]*>待处理<\/div>/);
+    expect(html).not.toContain('我的申请');
+  });
+
+  it.each([
+    ['mine', '付款申请列表'],
+    ['all', '付款申请列表'],
+    ['queue', '付款申请列表'],
+    ['paid', '已付款列表'],
+  ])('加载 %s 时保留筛选栏和表头', (view, label) => {
+    const html = renderPayments(`?view=${view}`);
+    expect(html).toContain('aria-label="查询条件"');
+    expect(html).toContain(`aria-label="${label}" aria-busy="true"`);
+    expect(html).toMatch(/<thead[^>]*>.*付款金额.*<\/thead>/);
+    expect(html).not.toMatch(/暂无(已付款记录|符合条件的付款申请)/);
+  });
+});

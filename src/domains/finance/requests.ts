@@ -3,11 +3,12 @@ import { apiRequest } from '@/shared/api/client';
 export const states = { pending: '待审核', approved: '待付款', returned: '待补充', withdrawn: '已撤回', paid: '已付款' };
 export const methods = ['Bank', 'PayPal', 'Wise', 'Zelle'];
 export const currencies = ['USD', 'CNY', 'EUR', 'GBP', 'JPY', 'HKD', 'SGD', 'AUD', 'CAD'];
-export type PaymentState = keyof typeof states;
+type PaymentState = keyof typeof states;
 export type ProjectOption = { id: number; name: string };
 export type View = 'mine' | 'queue' | 'all';
 export type Filters = { view: View; projectId?: number; method?: string; state?: PaymentState; keyword?: string; pageNo: number };
 export type Attachment = { name: string; content: string };
+export type PaymentFilePurpose = 'cooperation' | 'receipt';
 export type PaymentFields = {
   projectId: number; creatorName: string; amount: string; currency: string; method: string; payeeInfo: string;
   country?: string; urgent?: boolean; cooperationMonth?: string; remark?: string; attachment?: Attachment;
@@ -18,7 +19,7 @@ export type RequestRow = {
 };
 export type RequestDetail = RequestRow & {
   country: string; urgent: boolean; cooperationMonth: string; remark: string; paidAt: string | null; payeeInfo: string | null;
-  hasPayeeInfo: boolean; files: { purpose: string; name: string }[];
+  files: { purpose: PaymentFilePurpose; name: string }[];
   history: { action: string; note: string; actor: string; createdAt: string; snapshot: (Omit<PaymentFields,'projectId'|'payeeInfo'> & { project: string; month: string }) | null }[];
 };
 export type Action = 'withdraw' | 'resubmit' | 'return' | 'approve' | 'pay';
@@ -29,7 +30,7 @@ export const requests = {
   detail: (id: number) => apiRequest<RequestDetail>(path + '/' + id, { skipErrorToast: true }),
   create: (data: PaymentFields, requestId: string) => apiRequest<number>(path + '/create', { method: 'POST', data: { ...data, requestId }, skipErrorToast: true }),
   act: (id: number, data: ActionBody, requestId: string) => apiRequest<number>(path + '/' + id + '/action', { method: 'PUT', data: { ...data, requestId }, skipErrorToast: true }),
-  file: (id: number, purpose: string) => apiRequest<Attachment & { type: string }>(path + '/' + id + '/file/' + purpose),
+  file: (id: number, purpose: PaymentFilePurpose) => apiRequest<Attachment & { type: string }>(path + '/' + id + '/file/' + purpose),
 };
 
 export function readFile(file: File): Promise<Attachment> {
@@ -47,4 +48,8 @@ export function saveFile(file: Attachment & { type: string }) {
   link.download = file.name;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+export async function downloadPaymentFile(id: number, purpose: PaymentFilePurpose) {
+  saveFile(await requests.file(id, purpose));
 }

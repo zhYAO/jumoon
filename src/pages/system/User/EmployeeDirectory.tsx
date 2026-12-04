@@ -2,8 +2,10 @@ import { useDialogFocus } from '@/shared/hooks/useDialogFocus';
 import { t as label } from '@/shared/messages';
 import { useAccess, useModel } from '@umijs/max';
 import { EmployeeEditModal } from '@/domains/iam/components/EmployeeEditModal';
+import { IdentityCell } from '@/domains/iam/components/IdentityCell';
 import { ResetPasswordModal } from '@/domains/iam/components/ResetPasswordModal';
 import { PlusOutlined } from '@ant-design/icons';
+import { ListPagination } from '@/shared/components/ListPagination';
 import { Permission } from '@/shared/components/Permission';
 import { UserFormModal } from '@/domains/iam/components/UserFormModal';
 import { useAsyncAction } from '@/shared/hooks/useAsyncAction';
@@ -14,11 +16,11 @@ import {
   Form,
   Input,
   Modal,
-  Pagination,
   Select,
   Spin,
   Table,
   Tag,
+  type ThemeConfig,
 } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
@@ -28,7 +30,7 @@ import type { SysUser } from '@/domains/iam/types';
 import type { PageResult } from '@/shared/api/types';
 import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
 import { isApiError } from '@/shared/api/client';
-import modal from '@/domains/iam/components/UserFormModal/index.less';
+import { listButtonConfig, listPageTheme } from '@/shared/theme';
 import styles from './directory.less';
 
 type Filters = Pick<UserPageQuery, 'email' | 'nickname' | 'roleId' | 'status'>;
@@ -36,6 +38,11 @@ type DirectoryState =
   | { status: 'loading' }
   | { status: 'ready'; page: PageResult<SysUser> }
   | { status: 'failed'; reason: string; denied: boolean };
+
+const employeeDirectoryTheme: ThemeConfig = {
+  components: { Pagination: { itemSize: 32 }, Button: { primaryShadow: 'none' } },
+  token: { ...listPageTheme.token, colorText: '#253047' },
+};
 
 export default function EmployeeDirectory() {
   const [form] = Form.useForm<Filters>();
@@ -92,25 +99,12 @@ export default function EmployeeDirectory() {
   const enabled = label('system.user.enabled');
   const disabled = label('common.disabled');
   return (
-    <ConfigProvider
-      button={{ autoInsertSpace: false }}
-      theme={{
-        components: { Pagination: { itemSize: 32 }, Button: { primaryShadow: 'none' } },
-        token: {
-          colorPrimary: '#1b2144',
-          colorBorder: '#dde2eb',
-          colorText: '#253047',
-          controlHeight: 44,
-          borderRadius: 6,
-          fontFamily: 'inherit',
-        },
-      }}
-    >
-      <section className={styles.directory}>
+    <ConfigProvider button={listButtonConfig} theme={employeeDirectoryTheme}>
+      <section className="jumoon-directory">
         <header>
           <Permission accessKey="canUserCreate">
             <Button
-              className={styles.add}
+              className="jumoon-directory-add"
               type="primary"
               icon={<PlusOutlined />}
               onClick={() => setCreating(true)}
@@ -121,7 +115,7 @@ export default function EmployeeDirectory() {
           <h1>{title}</h1>
           <p>{label('system.user.subtitle')}</p>
         </header>
-        <Form form={form} className={styles.filters} onFinish={search}>
+        <Form form={form} className="jumoon-directory-filters" onFinish={search}>
           <Form.Item name="email">
             <Input
               allowClear
@@ -155,7 +149,7 @@ export default function EmployeeDirectory() {
               ]}
             />
           </Form.Item>
-          <div className={styles.buttons}>
+          <div className="jumoon-directory-filter-actions">
             <Button htmlType="submit" type="primary">
               {label('system.user.search')}
             </Button>
@@ -170,7 +164,7 @@ export default function EmployeeDirectory() {
           </div>
         </Form>
         <section
-          className={styles.results}
+          className="jumoon-directory-results"
           aria-label={title}
           aria-busy={state.status === 'loading'}
         >
@@ -184,12 +178,12 @@ export default function EmployeeDirectory() {
               action={<Button onClick={() => setQuery({ ...query })}>{label('auth.retry')}</Button>}
             />
           ) : state.status === 'loading' ? (
-            <div className={styles.loading}>
+            <div className="jumoon-directory-loading">
               <Spin />
             </div>
           ) : (
             <>
-              <div className={styles.rows}>
+              <div className="jumoon-table-scroll">
                 <Table<SysUser>
                   rowKey="id"
                   pagination={false}
@@ -201,12 +195,7 @@ export default function EmployeeDirectory() {
                     {
                       title: label('system.user.identity'),
                       dataIndex: 'email',
-                      render: (email, row) => (
-                        <div className={styles.identity}>
-                          <strong>{email}</strong>
-                          <small>{row.nickname}</small>
-                        </div>
-                      ),
+                      render: (email: string, row) => <IdentityCell nickname={row.nickname} email={email} />,
                     },
                     {
                       title: label('system.user.roles'),
@@ -221,7 +210,7 @@ export default function EmployeeDirectory() {
                       render: (status) => (
                         <Tag
                           bordered={false}
-                          className={status === 0 ? styles.enabled : styles.disabled}
+                          className={status === 0 ? 'jumoon-status-enabled' : 'jumoon-status-disabled'}
                         >
                           {status === 0 ? enabled : disabled}
                         </Tag>
@@ -247,30 +236,25 @@ export default function EmployeeDirectory() {
                   ]}
                 />
               </div>
-              <footer>
-                <span>
-                  {label('system.user.count', { total: page?.total ?? 0 })}
-                </span>
-                <Pagination
-                  current={query.pageNo}
-                  pageSize={query.pageSize}
-                  total={page?.total}
-                  showSizeChanger={(page?.total ?? 0) > DEFAULT_PAGE_SIZE}
-                  pageSizeOptions={[20, 50, 100]}
-                  onChange={(current, size) =>
-                    setQuery({
-                      ...query,
-                      pageNo: size === query.pageSize ? current : 1,
-                      pageSize: size,
-                    })
-                  }
-                />
-              </footer>
+              <ListPagination
+                current={query.pageNo}
+                pageSize={query.pageSize}
+                total={page?.total ?? 0}
+                showSizeChanger={(page?.total ?? 0) > DEFAULT_PAGE_SIZE}
+                pageSizeOptions={[DEFAULT_PAGE_SIZE, 50, 100]}
+                onChange={(current, size) =>
+                  setQuery({
+                    ...query,
+                    pageNo: size === query.pageSize ? current : 1,
+                    pageSize: size,
+                  })
+                }
+              />
             </>
           )}
         </section>
       </section>
-      {deleteTarget && <Modal open centered width={584} className={modal.create} styles={{ mask:{ background:'rgba(27,33,68,.4)' } }} title="确认删除用户？" closable={false}
+      {deleteTarget && <Modal open centered width={584} className="jumoon-dialog" styles={{ mask:{ background:'rgba(27,33,68,.4)' } }} title="确认删除用户？" closable={false}
         okText="确认删除" cancelText="取消" okButtonProps={{ danger:true,style:{ background:'#a13d4d', borderColor:'#1b2144', minWidth:116 } }} confirmLoading={saving} cancelButtonProps={{ disabled:saving }}
         onCancel={() => { if (!saving) setDeleteTarget(undefined); }} onOk={async () => {
           if (saving || !await run(() => userService.remove(deleteTarget.id), '用户已删除')) return;

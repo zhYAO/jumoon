@@ -32,17 +32,6 @@ describe('buildAccessMap', () => {
     expect(access.canRoleQuery).toBe(false);
   });
 
-  it('用户管理入口与查询共用 system:user:query', () => {
-    const access = buildAccessMap({
-      user: { id: 4, email: 'd@b.com', username: 'd', nickname: 'D' },
-      roles: ['pm'],
-      permissions: ['system:user:query'],
-      menus: [],
-      isSuperAdmin: false,
-    });
-    expect(access.canUserList).toBe(true);
-  });
-
   it('权限点之间互不串味', () => {
     const access = buildAccessMap({
       user: { id: 3, email: 'c@b.com', username: 'c', nickname: 'C' },

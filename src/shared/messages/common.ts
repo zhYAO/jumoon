@@ -7,4 +7,5 @@ export default {
   'common.status': '状态',
   'common.remark': '备注',
   'common.createdAt': '创建时间',
+  'common.listCount': '共 {total} {unit}',
 };

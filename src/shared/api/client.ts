@@ -5,7 +5,6 @@ import { AUTH_FREE_URLS, csrfHeaders, redirectToLogin, refreshAccessToken } from
 import { getSession } from '@/shared/utils/storage';
 import type { ApiResult } from './types';
 
-/** 后端未登录/令牌失效：HTTP 200 + code 401 */
 const UNAUTHORIZED_CODE = 401;
 
 export class ApiError extends Error {

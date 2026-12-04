@@ -17,12 +17,13 @@ import type { PermissionInfo } from '@/domains/iam/types';
 import { t } from '@/shared/messages';
 import { refreshAccessToken, redirectToLogin } from '@/shared/api/authSession';
 import { clearTokens, getAccessToken, getSession } from '@/shared/utils/storage';
+import { appTheme } from '@/shared/theme';
 
 document.documentElement.lang = 'zh-CN';
 dayjs.locale('zh-cn');
 
 export function rootContainer(children: ReactNode) {
-  return <ConfigProvider locale={zhCN}>{children}</ConfigProvider>;
+  return <ConfigProvider locale={zhCN} theme={appTheme}>{children}</ConfigProvider>;
 }
 
 window.addEventListener('storage', observeSessionChange);

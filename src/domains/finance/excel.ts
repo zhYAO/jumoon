@@ -1,7 +1,8 @@
 import { apiRequest } from '@/shared/api/client';
+import type { Selection } from './queries';
 import type { Attachment, Filters } from './requests';
 
-export type ExportFilters = Omit<Partial<Filters>,'view'> & { view:'mine'|'queue'|'paid'|'all'; currency?: string; paidOn?: string };
+export type ExportFilters = Omit<Partial<Filters>, 'view' | 'projectId'> & Selection & { view: 'mine' | 'queue' | 'paid' | 'all'; paidOn?: string };
 export type ExcelRow = { sheet:string; row:number; number:string; applicant:string; state:string; paidAt:string;
   outcome:'error'|'skip'|'paid'|'pending'; reason:string };
 type Workbook = Attachment & { type:string };

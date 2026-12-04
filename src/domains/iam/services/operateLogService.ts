@@ -1,12 +1,12 @@
 import type { PageQuery, PageResult } from '@/shared/api/types';
 import { apiRequest } from '@/shared/api/client';
-import type { SysOperateLog } from '../types';
+import type { OperateLogModuleCode, SysOperateLog } from '../types';
 
 const BASE = '/admin-api/system/operate-log';
 
 export type OperateLogPageQuery = PageQuery & {
   userEmail?: string;
-  module?: string;
+  module?: OperateLogModuleCode | 'system';
   actionName?: string;
   resultCode?: number;
   success?: boolean;
@@ -16,9 +16,12 @@ export type OperateLogPageQuery = PageQuery & {
 
 export const operateLogService = {
   page(params: OperateLogPageQuery) {
-    return apiRequest<PageResult<SysOperateLog>>(`${BASE}/page`, { method: 'GET', params, skipErrorToast: true });
+    return apiRequest<PageResult<SysOperateLog>>(`${BASE}/page`, {
+      method: 'GET', params: { ...params, includePayment: !params.module }, skipErrorToast: true,
+    });
   },
-  get(id: number) {
-    return apiRequest<SysOperateLog>(`${BASE}/get`, { method: 'GET', params: { id }, skipErrorToast: true });
+  get({ id, moduleCode }: Pick<SysOperateLog, 'id' | 'moduleCode'>) {
+    const params = moduleCode === 'payment' ? { id, module: moduleCode } : { id };
+    return apiRequest<SysOperateLog>(`${BASE}/get`, { method: 'GET', params, skipErrorToast: true });
   },
 };

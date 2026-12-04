@@ -48,12 +48,12 @@ export function EmployeeEditModal({ user, onCancel, onSaved }: {
     else setFailed(true);
   }
 
-  return <Modal open centered title="编辑用户" width={710} className={styles.create}
+  return <Modal open centered title="编辑用户" width={710} className="jumoon-dialog"
     styles={{ mask: { backgroundColor: 'rgba(27, 33, 68, 0.36)' } }}
     okText="保存" cancelText="取消" okButtonProps={{ disabled: !canSave }}
     confirmLoading={loading} closable={!loading} maskClosable={!loading} keyboard={!loading}
     cancelButtonProps={{ disabled: loading }} onCancel={onCancel} onOk={save}>
-    <p className={styles.hint}>账号用于员工登录，角色决定其菜单和操作权限。</p>
+    <p className="jumoon-dialog-hint">账号用于员工登录，角色决定其菜单和操作权限。</p>
     <Form layout="vertical" className={styles.fields}>
       <Form.Item style={{ gridColumn: '1 / -1' }} label="工作邮箱" htmlFor="edit-email">
         <Input id="edit-email" value={user.email} readOnly />

@@ -1,13 +1,13 @@
 import { PlusOutlined } from '@ant-design/icons';
 import { useAccess, useModel } from '@umijs/max';
-import { Alert, Button, Empty, Select, Space, Spin, Table, Tag } from 'antd';
+import { Alert, Button, Select, Space, Tag } from 'antd';
 import { lazy, Suspense, useState } from 'react';
 import { requests, methods, states, type Filters, type RequestRow, type View } from '@/domains/finance/requests';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
 import type { DialogMode } from './PaymentDialog';
-import PaymentPagination from './PaymentPagination';
 import PaymentSearch from './PaymentSearch';
 import PaymentMethodFilter from './PaymentMethodFilter';
+import PaymentResults from './PaymentResults';
 import styles from './index.less';
 
 const PaymentExcelDialog = lazy(() => import('./PaymentExcelDialog'));
@@ -55,25 +55,33 @@ export default function RequestList({ view }: { view: View }) {
   };
   return <>
     {access.canRequestPayment && <Button icon={<PlusOutlined />} className={styles.newRequest} type="primary" disabled={!data} onClick={() => setCreating(true)}>发起付款申请</Button>}
-    <section className={styles.filters} aria-label="查询条件">
+    <section className={`jumoon-card ${styles.filters}`} aria-label="查询条件">
       {view === 'mine' ? [fields.search, fields.project, fields.state, fields.method]
         : view === 'queue' ? [fields.method, fields.state, fields.project, fields.search]
         : [fields.project, fields.state, fields.method, fields.search]}
       <Button onClick={() => { setResetCount(n => n + 1); setFilters({ view,pageNo:1 }); }}>重置</Button>
     </section>
-    <section className={styles.panel}><header><Space style={{ float:'right' }}>
-      {access.canImportPayments && <Button onClick={() => setExcel('import')}>导入付款明细表</Button>}
-      {access.canExportPayments && <Button onClick={() => setExcel('export')}>导出付款明细表</Button>}</Space><h2>{view === 'queue' ? '付款待办' : '申请记录'}</h2>
-      <p>{filters.method && view === 'queue' ? '已选付款方式 · ' + filters.method.split(',').join('、') : view === 'mine' ? '仅显示本人发起的申请' : view === 'queue' ? '待审核和待付款的申请由财务共同处理' : '记录按角色数据范围展示'}</p></header>
-      {'error' in result ? <Alert type="error" message={result.error} action={<Button onClick={retry}>重试</Button>} /> : !data ? <Spin /> :
-      <Table<RequestRow> rowKey="id" size="small" dataSource={data.list} scroll={{ x:880 }} locale={{ emptyText:<Empty description="暂无符合条件的付款申请" /> }}
-        pagination={false}
-        columns={[{ title:'申请编号',dataIndex:'applicationNo' },{ title:'项目名称',dataIndex:'project' },{ title:'达人',dataIndex:'creatorName' },
-          { title:'发起人',dataIndex:'applicant' },{ title:'付款方式',dataIndex:'method' },{ title:'付款金额',render:(_,r) => r.currency + ' ' + r.amount },
-          { title:'申请状态',render:(_,r) => <Tag className={styles[r.state]} bordered={false}>{states[r.state]}</Tag> },{ title:'操作',render:(_,r) => buttons(r) }]} />}
-      {data && <PaymentPagination current={filters.pageNo} total={data.total} change={pageNo => filter({ pageNo })} />}
-    </section>
-    <Suspense fallback={<Spin />}>{excel && <PaymentExcelDialog mode={excel} filters={filters} project={projects.find(p => p.id === filters.projectId)?.name}
+    <PaymentResults<RequestRow>
+      title={view === 'queue' ? '付款待办' : '申请记录'}
+      description={filters.method && view === 'queue' ? '已选付款方式 · ' + filters.method.split(',').join('、') : view === 'mine' ? '仅显示本人发起的申请' : view === 'queue' ? '待审核和待付款的申请由财务共同处理' : '记录按角色数据范围展示'}
+      actions={(access.canImportPayments || access.canExportPayments) && <Space wrap>
+        {access.canImportPayments && <Button onClick={() => setExcel('import')}>导入付款明细表</Button>}
+        {access.canExportPayments && <Button onClick={() => setExcel('export')}>导出付款明细表</Button>}
+      </Space>}
+      label="付款申请列表" className={styles.requestRows}
+      loading={result.loading}
+      error={'error' in result && <Alert type="error" message={result.error} action={<Button onClick={retry}>重试</Button>} />}
+      emptyText="暂无符合条件的付款申请"
+      rows={data?.list} current={filters.pageNo} total={data?.total} onPageChange={pageNo => filter({ pageNo })}
+      columns={[
+        { title: '申请编号', dataIndex: 'applicationNo' }, { title: '项目名称', dataIndex: 'project' },
+        { title: '达人', dataIndex: 'creatorName' }, { title: '发起人', dataIndex: 'applicant' },
+        { title: '付款方式', dataIndex: 'method' }, { title: '付款金额', align: 'right', render: (_, row) => `${row.currency} ${row.amount}` },
+        { title: '申请状态', render: (_, row) => <Tag className={styles[row.state]} bordered={false}>{states[row.state]}</Tag> },
+        { title: '操作', align: 'right', render: (_, row) => buttons(row) },
+      ]}
+    />
+    <Suspense fallback={null}>{excel && <PaymentExcelDialog mode={excel} filters={filters} project={projects.find(p => p.id === filters.projectId)?.name}
       close={() => setExcel(undefined)} saved={retry} />}
     {creating && <NewPayment projects={projects} close={close} saved={saved} />}
     {target && <ExistingPayment {...target} projects={projects} close={close} saved={saved} />}</Suspense>

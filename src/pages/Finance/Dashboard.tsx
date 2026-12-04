@@ -1,9 +1,9 @@
 import { Button, Empty } from 'antd';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { history, useAccess } from '@umijs/max';
 import { financeQueries } from '@/domains/finance/queries';
 import { DashboardChart } from '@/domains/finance/charts/DashboardChart';
-import { baseChartOption } from '@/domains/finance/charts/chartOptions';
+import { amountBarChart, paymentMethodPie } from '@/domains/finance/charts/chartOptions';
 import { ProjectFilters, useFinanceQuery } from './FinanceQuery';
 import styles from './index.less';
 
@@ -17,7 +17,20 @@ function preparePaymentsPage() {
 export default function Dashboard() {
   const access = useAccess();
   const [exporting,setExporting] = useState(false);
-  const { data, change, feedback } = useFinanceQuery(financeQueries.summary);
+  const { data, filterData, change, feedback } = useFinanceQuery(financeQueries.summary);
+  const allProjects = data?.projectId === 'all';
+  const allCurrencies = data?.currency === 'all';
+  const project = allProjects ? '所有项目' : data?.projects.find(p => p.id === data.projectId)?.name;
+  const currency = allCurrencies ? '所有币种' : data?.currency;
+  const groups = data?.byCurrency;
+  const multipleCurrencies = (groups?.length ?? 0) > 1;
+  const chartOptions = useMemo(() => {
+    if (!groups?.length) return undefined;
+    return {
+      months: amountBarChart(groups, 'months', multipleCurrencies),
+      methods: multipleCurrencies ? amountBarChart(groups, 'methods', true) : paymentMethodPie(groups[0]),
+    };
+  }, [groups, multipleCurrencies]);
   function openPayments() {
     const params = new URLSearchParams({ view: 'paid' });
     if (data?.projectId) params.set('projectId', String(data.projectId));
@@ -26,32 +39,34 @@ export default function Dashboard() {
   }
   return <main className={styles.page}>
     <h1>财务看板</h1><p>按项目和币种查看已付支出趋势及付款方式分布。</p>
+    <ProjectFilters catalog={filterData} change={change} />
     {data ? <>
-      <ProjectFilters catalog={data} change={change} />
-      <section className={styles.total}>
-        <div>已付总支出<strong>{data.currency} {data.total}</strong><small>按所选币种统计已完成付款的记录</small></div>
+      <section className={`jumoon-card ${styles.total}`}>
+        <div className={styles.totalAmounts}>已付总支出
+          {allCurrencies && data.byCurrency.length ? <ul className={styles.currencyTotals}>
+            {data.byCurrency.map(group => <li key={group.currency}>
+              <strong>{group.currency} {group.total}</strong><small>{group.count} 笔已付款</small>
+            </li>)}
+          </ul> : <strong>{currency && !allCurrencies && `${currency} `}{data.total}</strong>}
+          <small>{allCurrencies ? '按各币种原币金额分别统计' : '按所选币种统计已完成付款的记录'}</small>
+        </div>
         <Button type="primary" onPointerEnter={preparePaymentsPage} onFocus={preparePaymentsPage}
-          onClick={openPayments}>查看项目付款单</Button>
+          onClick={openPayments}>{allProjects ? '查看付款单' : '查看项目付款单'}</Button>
       </section>
-      <section className={styles.panel}>{access.canExportPayments && <Button style={{ float:'right' }} onClick={() => setExporting(true)}>导出付款明细表</Button>}<h2>项目支出分析</h2>
-        <p>{[data.projects.find(p => p.id === data.projectId)?.name, data.currency, '已付款'].filter(Boolean).join(' · ')}</p>
-        {data.count ? <div className={styles.charts}>
+      <section className={`jumoon-card ${styles.panel}`}>{access.canExportPayments && <Button style={{ float:'right' }} onClick={() => setExporting(true)}>导出付款明细表</Button>}<h2>{allProjects ? '支出总览' : '项目支出分析'}</h2>
+        <p>{[project, currency, '已付款'].filter(Boolean).join(' · ')}</p>
+        {data.count && chartOptions ? <div className={multipleCurrencies ? `${styles.charts} ${styles.overviewCharts}` : styles.charts}>
           <section><h3>月度已付支出</h3><small>按付款完成月份</small>
-            <DashboardChart height={296} option={baseChartOption({ color: ['#665282'],
-              xAxis: { type: 'category', data: data.months.map(m => m.name) }, yAxis: { type: 'value' },
-              series: [{ type: 'bar', barMaxWidth: 48, data: data.months.map(m => Number(m.amount)) }] })} />
-          </section><section><h3>付款方式分布</h3><small>按已付金额计算占比</small>
-            <div className={styles.distribution}>
+            <DashboardChart height={296} option={chartOptions.months} />
+          </section><section><h3>付款方式分布</h3><small>{multipleCurrencies ? '按币种和付款方式查看已付金额' : '按已付金额计算占比'}</small>
+            {multipleCurrencies ? <DashboardChart height={296} option={chartOptions.methods} /> : <div className={styles.distribution}>
               <span className={styles.count}><strong>{data.count} 笔</strong><small>已付款</small></span>
-              <DashboardChart height={296} option={baseChartOption({ color: ['#665282', '#9584b7', '#418784', '#bc845b'],
-                tooltip: { trigger: 'item' }, legend: { bottom: 0 },
-              series: [{ type: 'pie', radius: ['48%', '68%'], label: { show: false },
-                data: data.methods.map(m => ({ name: m.name, value: Number(m.amount) })) }] })} />
-            </div>
+              <DashboardChart height={296} option={chartOptions.methods} />
+            </div>}
           </section>
-        </div> : <Empty description={data.projects.length ? '该项目暂无已付款记录' : '暂无可访问项目'} />}
+        </div> : <Empty description={data.projects.length ? (allProjects ? '暂无已付款记录' : '该项目暂无已付款记录') : '暂无可访问项目'} />}
       </section>
-      {exporting && <Suspense fallback={null}><ExportDialog mode="export" project={data.projects.find(p => p.id === data.projectId)?.name}
+      {exporting && <Suspense fallback={null}><ExportDialog mode="export" project={project}
         filters={{ view:'paid',projectId:data.projectId ?? undefined,currency:data.currency ?? undefined }} close={() => setExporting(false)} /></Suspense>}
     </> : feedback}
   </main>;

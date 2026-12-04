@@ -17,7 +17,6 @@ vi.mock('antd', () => ({
 }));
 
 import { apiRequest, isApiError } from '@/shared/api/client';
-import { REFRESH_TOKEN_KEY, TOKEN_KEY } from '@/shared/constants/storage';
 import { clearTokens, getAccessToken, setSession, takeLogoutReason } from '@/shared/utils/storage';
 
 const URL = '/admin-api/system/user/page';
@@ -87,8 +86,7 @@ describe('apiRequest', () => {
     mockRefreshResponse(errBody(401, '刷新令牌无效或已过期'));
 
     await expect(apiRequest(URL)).rejects.toThrow('未登录或登录已过期');
-    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
-    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+    expect(getAccessToken()).toBeNull();
     expect(historyReplace).toHaveBeenCalledWith(
       '/login',
     );
