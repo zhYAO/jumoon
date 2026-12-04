@@ -85,6 +85,8 @@ export const layout: RunTimeLayoutConfig = ({ initialState }) => {
     title: 'JUMOON',
     menu: {
       locale: false,
+      defaultOpenAll: true,
+      autoClose: false,
     },
     menuDataRender: () => layoutMenus(initialState?.permissionInfo?.menus ?? []),
     menuItemRender: (item, defaultDom) => {
@@ -114,7 +116,7 @@ export const layout: RunTimeLayoutConfig = ({ initialState }) => {
           onClick={() => props.onCollapse?.(!props.collapsed)}
         >
           <SidebarIcon name={props.collapsed ? 'expand' : 'collapse'} />
-          {!props.collapsed && t('layout.collapseMenu')}
+          <span className="jumoon-toggle-label" aria-hidden>{t('layout.collapseMenu')}</span>
         </button>
         <StaffAccountMenu name={initialState?.name ?? ''} roles={initialState?.permissionInfo?.roles ?? []} />
       </div>

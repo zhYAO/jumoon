@@ -44,7 +44,7 @@ def signed_in(response: Response, db, user, session_id=None):
 @router.post("/login")
 def login(data: Login, response: Response, db: Session = Depends(database)):
     """Lock the employee before checking credentials and updating the failure count."""
-    user = db.execute(text("SELECT * FROM iam_user WHERE email=:email FOR UPDATE"),
+    user = db.execute(text("SELECT * FROM iam_user WHERE email=:email AND deleted_at IS NULL FOR UPDATE"),
                       {"email": data.email.strip().lower()}).one_or_none()
     if user and user.locked_until and user.locked_until > datetime.now(UTC):
         raise HTTPException(429, "登录暂受限制，请稍后再试")

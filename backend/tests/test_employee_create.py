@@ -24,20 +24,20 @@ def payload(**changes):
             "password": uuid4().hex, "status": 0, **changes}
 
 
-@pytest.mark.parametrize("actor", ["manager", "executive"])
-def test_create_multiple_bosses_and_authenticate(employee, actor):
+@pytest.mark.parametrize("actor", ["manager", "super_admin"])
+def test_create_multiple_administrators_and_authenticate(employee, actor):
     client, db, headers = creator(employee, actor)
     options = client.get(OPTIONS, params={"assignable": True}, headers=headers).json()["data"]
     assert "super_admin" not in {r["code"] for r in options}
-    boss = next(r["id"] for r in options if r["code"] == "executive")
+    manager_id = next(r["id"] for r in options if r["code"] == "manager")
     for _ in range(2):
-        body = payload(roleIds=[boss], remark="内部备注")
+        body = payload(roleIds=[manager_id], remark="内部备注")
         response = client.post(CREATE, json=body, headers=headers)
         assert response.status_code == 200, response.text
         record = db.execute(text("""SELECT u.*,ur.role_id FROM iam_user u
             JOIN iam_user_role ur ON ur.user_id=u.id WHERE u.id=:uid"""),
             {"uid": response.json()["data"]}).one()
-        assert record.role_id == boss and record.remark == "内部备注" and record.must_change_password
+        assert record.role_id == manager_id and record.remark == "内部备注" and record.must_change_password
         assert hasher.verify(record.password_hash, body["password"])
         assert db.scalar(text("SELECT count(*) FROM iam_operation_log WHERE target_id=:uid AND actor_id=:actor"),
                          {"uid": record.id, "actor": employee[2]}) == 1

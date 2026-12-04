@@ -22,10 +22,6 @@ SCOPE = visible_employees(operator_is_personal=True) + """, visible_paid AS (
        OR p.applicant_id IN (SELECT id FROM visible_employee)
        OR p.recorded_by IN (SELECT id FROM visible_employee)
        OR EXISTS (SELECT 1 FROM viewer WHERE code='super_admin' OR data_scope=1)
-), projects AS (
-    SELECT p.id,p.name FROM finance_project p
-    WHERE p.owner_id=:uid OR p.owner_id IN (SELECT id FROM visible_employee)
-       OR p.id IN (SELECT project_id FROM visible_paid)
 )
 """
 SELECTION = " FROM visible_paid WHERE project_id=:project AND currency=:currency"
@@ -33,12 +29,11 @@ SELECTION = " FROM visible_paid WHERE project_id=:project AND currency=:currency
 
 def selection(db, uid, project, currency):
     params = {"uid": uid}
-    projects = [dict(row) for row in db.execute(text(SCOPE +
-        "SELECT id,name FROM projects ORDER BY id"), params).mappings()]
+    projects = [dict(row) for row in db.execute(text("SELECT id,name FROM finance_project ORDER BY id")).mappings()]
     if project is None and projects:
         project = projects[0]["id"]
     if project is not None and not any(row["id"] == project for row in projects):
-        raise HTTPException(404, "项目不存在或不在可见范围内")
+        raise HTTPException(404, "项目不存在")
     params["project"] = project
     currencies = db.scalars(text(SCOPE +
         "SELECT DISTINCT currency FROM visible_paid WHERE project_id=:project ORDER BY currency"), params).all()
@@ -89,8 +84,9 @@ def paid_page(request: Request, projectId: PROJECT = None, currency: CURRENCY = 
                            OR strpos(lower(creator_name),lower(:keyword))>0)
     ), page AS (SELECT * FROM filtered ORDER BY paid_at DESC,id DESC LIMIT 20 OFFSET :offset)
     SELECT totals.total,p.id,p.application_no AS "applicationNo",p.creator_name AS "creatorName",
-           u.nickname AS applicant,p.method,p.amount::text AS amount,p.paid_at AS "paidAt"
+           r.id AS "requestId", EXISTS (SELECT 1 FROM finance_request_file f WHERE f.request_id=r.id AND f.purpose='receipt') AS "hasReceipt",u.nickname AS applicant,p.method,p.amount::text AS amount,p.paid_at AS "paidAt"
     FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page p ON true
+    LEFT JOIN finance_request r ON r.application_no=p.application_no
     LEFT JOIN iam_user u ON u.id=p.applicant_id ORDER BY p.paid_at DESC,p.id DESC
     """), params).mappings().all()
     result.update(total=rows[0]["total"], list=[{k:v for k,v in row.items() if k!="total"}

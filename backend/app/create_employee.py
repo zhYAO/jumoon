@@ -16,7 +16,7 @@ def main():
     parser.add_argument("nickname")
     role = parser.add_mutually_exclusive_group(required=True)
     role.add_argument("--admin", action="store_true", help="Initialize the single super administrator")
-    role.add_argument("--role", action="append", choices=["manager", "pm", "bd", "operator", "finance", "executive"])
+    role.add_argument("--role", action="append", choices=["manager", "pm", "bd", "operator", "finance"])
     args = parser.parse_args()
     password = getpass("Initial password: ")
     if len(password) < 6:

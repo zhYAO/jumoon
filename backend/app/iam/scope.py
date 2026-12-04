@@ -1,8 +1,12 @@
 """Enabled employee role scopes, shared by queries and protected mutations."""
-def visible_employees(*, operator_is_personal=False):
+# Keep the payment-specific role scope identical in queries and the role directory.
+PAYMENT_SCOPE = "CASE WHEN r.code='super_admin' THEN 1 WHEN r.code='operator' THEN 5 ELSE r.data_scope END"
+
+
+def visible_employees(*, operator_is_personal=False, include_self=False):
     # 付款矩阵将运营限制为本人经办。先限制该岗位，再合并其他启用岗位的数据范围。
-    scope = ("CASE WHEN r.code='operator' THEN 5 ELSE r.data_scope END"
-             if operator_is_personal else "r.data_scope")
+    scope = PAYMENT_SCOPE if operator_is_personal else "r.data_scope"
+    own_row = "OR u.id=:uid" if include_self else ""
     return f"""
         WITH RECURSIVE viewer AS (
             SELECT u.id, u.dept_id, r.id AS role_id, r.code, {scope} AS data_scope
@@ -15,6 +19,7 @@ def visible_employees(*, operator_is_personal=False):
         ), visible_employee AS (
             SELECT u.* FROM iam_user u
             WHERE (EXISTS (SELECT 1 FROM viewer WHERE code='super_admin' OR data_scope=1)
+                {own_row}
                 OR (u.id=:uid AND EXISTS (SELECT 1 FROM viewer WHERE data_scope=5))
                 OR u.dept_id IN (SELECT dept_id FROM viewer WHERE data_scope=3)
                 OR u.dept_id IN (SELECT id FROM descendants)

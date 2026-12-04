@@ -1,3 +1,5 @@
+import type { StatusValue } from '@/shared/constants/status';
+
 /** IAM 领域类型 */
 
 export type AuthUser = {
@@ -51,13 +53,15 @@ export type SysUser = {
   mobile?: string | null;
   deptId?: number | null;
   deptName?: string | null;
-  status: number;
+  status: StatusValue;
   remark?: string | null;
   loginIp?: string | null;
   loginDate?: string | null;
   createdAt?: string | null;
   roleIds?: number[];
   roleNames?: string[];
+  canEditProfile?: boolean;
+  managementProtected?: boolean;
   passwordResetProtected?: boolean;
 };
 
@@ -75,61 +79,19 @@ export type SysRole = {
   dataScopeDeptIds?: number[];
 };
 
-export type SysMenu = {
-  id: number;
-  parentId: number;
-  name: string;
-  type: number;
-  sort: number;
-  path?: string | null;
-  component?: string | null;
-  componentName?: string | null;
-  permission?: string;
-  icon?: string | null;
-  status: number;
-  visible: number;
-  keepAlive: number;
-  alwaysShow: number;
-};
-
-export type SysDept = {
-  id: number;
-  parentId: number;
-  name: string;
-  pathName?: string;
-  sort: number;
-  status: number;
-  leaderUserId?: number | null;
-  children?: SysDept[];
-};
-
 export type SysOperateLog = {
   id: number;
-  userId?: number | null;
-  userEmail?: string | null;
+  userEmail: string;
+  userNickname: string | null;
+  nicknameFromProfile: boolean;
+  userIp: string | null;
   module: string;
   actionName: string;
-  bizType?: string | null;
-  bizId?: string | null;
-  requestMethod: string;
-  requestUrl: string;
-  requestParams?: string | null;
+  target: string;
   resultCode: number;
-  resultMsg?: string | null;
-  beforeData?: string | null;
-  afterData?: string | null;
-  userIp?: string | null;
-  userAgent?: string | null;
-  durationMs: number;
-  createdAt?: string | null;
+  createdAt: string;
+  changes?: string | null;
 };
-
-/** 菜单 type：1目录 2菜单 3按钮 */
-export const MENU_TYPE = {
-  DIR: 1,
-  MENU: 2,
-  BUTTON: 3,
-} as const;
 
 export const DATA_SCOPE = {
   ALL: 1,
@@ -138,16 +100,6 @@ export const DATA_SCOPE = {
   DEPT_AND_CHILD: 4,
   SELF: 5,
 } as const;
-
-export function dataScopeValueEnum(text: (id: string) => string) {
-  return {
-    [DATA_SCOPE.ALL]: { text: text('system.role.scopeAll') },
-    [DATA_SCOPE.CUSTOM]: { text: text('system.role.scopeCustom') },
-    [DATA_SCOPE.DEPT]: { text: text('system.role.scopeDept') },
-    [DATA_SCOPE.DEPT_AND_CHILD]: { text: text('system.role.scopeDeptAndChild') },
-    [DATA_SCOPE.SELF]: { text: text('system.role.scopeSelf') },
-  };
-}
 
 export const DATA_SCOPE_VALUE_ENUM = {
   [DATA_SCOPE.ALL]: { text: '全部数据' },
@@ -162,13 +114,6 @@ export const ROLE_TYPE = {
   BUILTIN: 1,
   CUSTOM: 2,
 } as const;
-
-export function roleTypeValueEnum(text: (id: string) => string) {
-  return {
-    [ROLE_TYPE.BUILTIN]: { text: text('system.role.builtin') },
-    [ROLE_TYPE.CUSTOM]: { text: text('system.role.custom') },
-  };
-}
 
 export const ROLE_TYPE_VALUE_ENUM = {
   [ROLE_TYPE.BUILTIN]: { text: '内置' },

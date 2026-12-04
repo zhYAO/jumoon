@@ -7,14 +7,24 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.payment_excel import router as excel_router
+from app.payment_requests import router as requests_router
+from app.projects import router as projects_router
 from app.finance import router as finance_router
 from app.iam.auth import router
+from app.iam.roles import router as roles_router
+from app.iam.operate_logs import router as logs_router
 from app.iam.users import router as users_router
 
 app = FastAPI(title="JUMOON Admin API")
 app.include_router(router)
 app.include_router(users_router)
+app.include_router(roles_router)
+app.include_router(logs_router)
 app.include_router(finance_router)
+app.include_router(projects_router)
+app.include_router(requests_router)
+app.include_router(excel_router)
 
 
 @app.middleware("http")

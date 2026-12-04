@@ -26,12 +26,10 @@ describe('buildAccessMap', () => {
       menus: [],
       isSuperAdmin: false,
     });
-    expect(access.canUserQuery).toBe(true);
     expect(access.canUserList).toBe(true);
     expect(access.canUserCreate).toBe(false);
     expect(access.canUserDelete).toBe(false);
     expect(access.canRoleQuery).toBe(false);
-    expect(access.canAdmin).toBe(true);
   });
 
   it('用户管理入口与查询共用 system:user:query', () => {
@@ -43,19 +41,18 @@ describe('buildAccessMap', () => {
       isSuperAdmin: false,
     });
     expect(access.canUserList).toBe(true);
-    expect(access.canUserQuery).toBe(true);
   });
 
   it('权限点之间互不串味', () => {
     const access = buildAccessMap({
       user: { id: 3, email: 'c@b.com', username: 'c', nickname: 'C' },
-      roles: ['dept_admin'],
-      permissions: ['system:dept:update'],
+      roles: ['finance'],
+      permissions: ['finance:request:review'],
       menus: [],
       isSuperAdmin: false,
     });
-    expect(access.canDeptUpdate).toBe(true);
-    expect(access.canDeptDelete).toBe(false);
+    expect(access.canReviewPayment).toBe(true);
+    expect(access.canRequestPayment).toBe(false);
     expect(access.canUserUpdate).toBe(false);
     expect(access.canOperateLogQuery).toBe(false);
   });

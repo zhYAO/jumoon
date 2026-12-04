@@ -1,13 +1,3 @@
-# IAM 限界上下文（前端）
+# 员工与权限
 
-对齐后端 `app/iam`：账号、角色、菜单、部门、权限。
-
-| 目录 | 职责 |
-|------|------|
-| `types/` | 领域 DTO |
-| `services/` | 调 `/admin-api/system/*` |
-| `hooks/` | useAuth / useRoleOptions / useDeptTree … |
-| `components/` | 表单弹窗等 IAM UI |
-| `utils/` | accessFactory、菜单树 |
-
-页面只编排 UI，业务调用走 hooks/services。
+`services/` 封装认证、员工、岗位和日志接口，`types/` 定义响应类型。`hooks/` 管理登录会话和岗位选项，`utils/` 把服务端授权转换为前端菜单与操作权限。`components/` 提供会话守卫、账号菜单和员工表单。

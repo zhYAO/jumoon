@@ -11,7 +11,7 @@ export type Catalog = {
 type AmountGroup = { name: string; amount: string };
 export type Summary = Catalog & { total: string; count: number; months: AmountGroup[]; methods: AmountGroup[] };
 export type Payment = {
-  id: number; applicationNo: string; creatorName: string; applicant: string; method: string; amount: string; paidAt: string;
+  id: number; requestId: number | null; hasReceipt: boolean; applicationNo: string; creatorName: string; applicant: string; method: string; amount: string; paidAt: string;
 };
 export type PaidPage = Catalog & { methods: string[]; list: Payment[]; total: number };
 

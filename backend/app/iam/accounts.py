@@ -18,10 +18,12 @@ def reset_password(db: Session, user_id: int, temporary_password: str):
     revoke_all(db, user_id)
 
 
-def disable_employee(db: Session, user_id: int):
+def set_employee_enabled(db: Session, user_id: int, *, enabled: bool):
+    """Re-enabling keeps credentials and session revocations intact."""
     updated = db.scalar(text("""
-        UPDATE iam_user SET enabled=false WHERE id=:uid RETURNING id
-    """), {"uid": user_id})
+        UPDATE iam_user SET enabled=:enabled WHERE id=:uid RETURNING id
+    """), {"uid": user_id, "enabled": enabled})
     if updated is None:
         raise LookupError("员工不存在")
-    revoke_all(db, user_id)
+    if not enabled:
+        revoke_all(db, user_id)

@@ -29,6 +29,13 @@ body {
 
 
 .jumoon-staff-layout {
+  .ant-pro-sider, div:has(+ .ant-pro-sider) {
+    transition-property: width, min-width, max-width, flex-basis !important;
+    transition-duration: 260ms !important;
+    transition-timing-function: ease-in-out !important;
+    @media (prefers-reduced-motion: reduce) { transition-duration: 0s !important; }
+  }
+
   .ant-layout-sider-collapsed,
   div:has(+ .ant-layout-sider-collapsed) {
     flex: 0 0 72px !important;
@@ -43,7 +50,17 @@ body {
     &, .ant-menu, .jumoon-account, .jumoon-menu-toggle {
       font-family: 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', sans-serif;
     }
-    .ant-layout-sider-children { padding: 0; }
+    .ant-layout-sider-children { padding: 0; overflow-x: clip; }
+    .ant-pro-sider-logo h1, .jumoon-toggle-label, .jumoon-account-details {
+      white-space: nowrap;
+      transition: opacity 180ms ease;
+      @media (prefers-reduced-motion: reduce) { transition: none; }
+    }
+    .jumoon-menu-toggle { position: relative; overflow: hidden; }
+    .jumoon-menu-toggle svg { flex-shrink: 0; }
+    .jumoon-toggle-label { max-width: 6em; overflow: hidden; transition-property: max-width, opacity; }
+    &.ant-layout-sider-collapsed .jumoon-menu-toggle { gap: 0; }
+    &.ant-layout-sider-collapsed .jumoon-toggle-label { max-width: 0; opacity: 0; }
     .ant-pro-sider-logo {
       flex: none;
       height: 92px;
@@ -69,6 +86,7 @@ body {
         line-height: 44px;
       }
       .ant-menu-title-content { margin: 0; }
+      .ant-menu-title-content, .ant-menu-title-content a { transition: none; }
       .ant-pro-base-menu-inline-item-icon {
         display: inline-flex;
         align-items: center;
@@ -93,7 +111,13 @@ body {
           background: #3d4469;
         }
       }
-      .ant-menu-item:hover, .ant-menu-submenu-title:hover { color: white; background: #272e50; }
+      .ant-menu-item:not(.ant-menu-item-selected):is(:hover, :focus-within, .ant-menu-item-active),
+      .ant-menu-submenu-title:is(:hover, :focus-visible) {
+        color: #fff !important;
+        background: #272e50;
+        .ant-menu-title-content, .ant-menu-title-content a { color: #fff; }
+      }
+      .ant-menu-title-content, .ant-menu-title-content a:is(:link, :visited, :hover, :focus-visible) { color: inherit; }
       .ant-menu-item-selected {
         color: white;
         background: #2d345b;
@@ -166,7 +190,7 @@ body {
     }
 
     &.ant-layout-sider-collapsed {
-      .ant-pro-sider-logo { justify-content: center; padding: 0; h1 { display: none; } }
+      .ant-pro-sider-logo { padding: 0 18px; h1 { opacity: 0; } }
       .ant-menu-root { padding-inline: 14px; }
       .ant-menu-root .ant-menu-submenu-title, .ant-menu-root > .ant-menu-item {
         justify-content: center;
@@ -187,7 +211,7 @@ body {
       }
       .ant-pro-sider-footer { padding-inline: 14px; }
       .jumoon-account { justify-content: center; padding-inline: 0; }
-      .jumoon-account-details { display: none; }
+      .jumoon-account-details { position: absolute; width: 0; opacity: 0; overflow: hidden; }
     }
   }
 }

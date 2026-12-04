@@ -1,310 +1,100 @@
-import { t as fm } from '@/shared/messages';
-import type { ActionType, ProColumns } from '@ant-design/pro-components';
-import { PageContainer } from '@ant-design/pro-components';
-import { Descriptions, Modal, Tag, message } from 'antd';
+import { useDialogFocus } from '@/shared/hooks/useDialogFocus';
+import { Alert, Button, ConfigProvider, DatePicker, Form, Input, Modal, Pagination, Select, Spin, Table, Tag } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useRef } from 'react';
-import { operateLogService } from '@/domains/iam/services/operateLogService';
+import { useState } from 'react';
+import { operateLogService, type OperateLogPageQuery } from '@/domains/iam/services/operateLogService';
 import type { SysOperateLog } from '@/domains/iam/types';
-import { QueryProTable } from '@/shared/components/QueryProTable';
-import { useProTableRequest } from '@/shared/hooks/useProTableRequest';
+import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
+import { useReadQuery } from '@/shared/hooks/useReadQuery';
+import directory from '../User/directory.less';
+import modal from '@/domains/iam/components/UserFormModal/index.less';
+import styles from './index.less';
 
-const DEFAULT_RANGE_DAYS = 7;
-const MAX_RANGE_DAYS = 90;
+type Filters = Pick<OperateLogPageQuery, 'userEmail' | 'module' | 'success'> & {
+  period: number;
+  range?: [Dayjs, Dayjs];
+};
 
-type Fm = (id: string, values?: Record<string, string | number>) => string;
-
-function rangeLastDays(days: number): [Dayjs, Dayjs] {
-  return [dayjs().subtract(days - 1, 'day').startOf('day'), dayjs().endOf('day')];
+function timeWindow(filters: Filters) {
+  const [start, end] = filters.period === 0 && filters.range ? filters.range :
+    [dayjs().subtract(filters.period - 1, 'day'), dayjs()];
+  return { beginTime: start.startOf('day').toISOString(), endTime: end.endOf('day').toISOString() };
 }
 
-/** 与库里 DATETIME（本地墙钟，新加坡 UTC+8）对齐；不要用 toISOString()（会变成 UTC 并带 Z） */
-function toQueryDateTime(value: Dayjs | string): string {
-  return dayjs(value).format('YYYY-MM-DDTHH:mm:ss');
-}
+const initialFilters: Filters = { period: 7 };
+const displayTime = (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm');
+const resultLabel = (code: number) => code === 0 ? '成功' : '失败';
 
-const MODULE_KEYS = ['system', 'creator', 'campaign', 'outreach', 'finance'] as const;
-
-function parseObj(raw?: string | null): Record<string, unknown> | null {
-  if (!raw) return null;
-  try {
-    const v = JSON.parse(raw);
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-}
-
-function formatValue(fm: Fm, key: string, value: unknown): string {
-  if (value == null || value === '') return fm('common.empty');
-  if (key === 'status') {
-    if (String(value) === '0') return fm('common.enabled');
-    if (String(value) === '1') return fm('common.disabled');
-  }
-  if (key === 'reason') {
-    const id = `system.log.reason.${value}`;
-    const text = fm(id);
-    if (text !== id) return text;
-  }
-  if (Array.isArray(value)) return value.length ? value.join(', ') : fm('system.log.emptyArray');
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
-}
-
-function moduleLabel(fm: Fm, code?: string | null): string {
-  if (!code) return fm('common.empty');
-  const id = `system.log.module.${code}`;
-  const text = fm(id);
-  return text === id ? code : text;
-}
-
-function bizLabel(fm: Fm, code?: string | null): string {
-  if (!code) return '';
-  const id = `system.log.biz.${code}`;
-  const text = fm(id);
-  return text === id ? code : text;
-}
-
-function fieldLabel(fm: Fm, key: string): string {
-  const id = `system.log.field.${key}`;
-  const text = fm(id);
-  return text === id ? key : text;
-}
-
-function objectSummary(fm: Fm, row: SysOperateLog): string {
-  const after = parseObj(row.afterData);
-  const before = parseObj(row.beforeData);
-  const data = after || before;
-
-  if (row.actionName === '登录' || row.actionName === '登录失败' || row.actionName === '退出登录') {
-    return row.userEmail || fm('common.empty');
-  }
-  if (data?.email) return String(data.email);
-  if (data?.name) return String(data.name);
-  if (data?.nickname) return String(data.nickname);
-  if (data?.code) return String(data.code);
-
-  const typeLabel = bizLabel(fm, row.bizType);
-  if (typeLabel && row.bizId) return fm('system.log.objectId', { label: typeLabel, id: row.bizId });
-  if (typeLabel) return typeLabel;
-  return fm('common.empty');
-}
-
-function changeLines(fm: Fm, row: SysOperateLog): { label: string; text: string }[] {
-  const before = parseObj(row.beforeData);
-  const after = parseObj(row.afterData);
-  const keys = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
-  if (!keys.size) return [];
-
-  const lines: { label: string; text: string }[] = [];
-  for (const key of keys) {
-    const label = fieldLabel(fm, key);
-    const b = before?.[key];
-    const a = after?.[key];
-    if (before && after && key in before && key in after && formatValue(fm, key, b) !== formatValue(fm, key, a)) {
-      lines.push({ label, text: `${formatValue(fm, key, b)} → ${formatValue(fm, key, a)}` });
-    } else if (after && key in after && !(before && key in before)) {
-      lines.push({ label, text: formatValue(fm, key, a) });
-    } else if (before && key in before && !(after && key in after)) {
-      lines.push({ label, text: fm('system.log.removed', { value: formatValue(fm, key, b) }) });
-    } else if (after && key in after) {
-      lines.push({ label, text: formatValue(fm, key, a) });
-    }
-  }
-  return lines;
-}
-
-function showDetail(fm: Fm, row: SysOperateLog) {
-  const changes = changeLines(fm, row);
-  const resultText =
-    row.resultCode === 0
-      ? fm('system.log.success')
-      : row.resultMsg
-        ? fm('system.log.failWith', { code: row.resultCode, msg: row.resultMsg })
-        : fm('system.log.failCode', { code: row.resultCode });
-  Modal.info({
-    title: row.actionName || fm('system.log.detailTitle'),
-    width: 560,
-    okText: fm('system.log.close'),
-    content: (
-      <Descriptions column={1} size="small" style={{ marginTop: 12 }}>
-        <Descriptions.Item label={fm('system.log.operator')}>{row.userEmail || fm('common.empty')}</Descriptions.Item>
-        <Descriptions.Item label="IP">{row.userIp || fm('common.empty')}</Descriptions.Item>
-        <Descriptions.Item label={fm('system.log.module')}>{moduleLabel(fm, row.module)}</Descriptions.Item>
-        <Descriptions.Item label={fm('system.log.object')}>{objectSummary(fm, row)}</Descriptions.Item>
-        <Descriptions.Item label={fm('system.log.result')}>{resultText}</Descriptions.Item>
-        <Descriptions.Item label={fm('system.log.time')}>{row.createdAt || fm('common.empty')}</Descriptions.Item>
-        {changes.length > 0 ? (
-          <Descriptions.Item label={fm('system.log.content')}>
-            <div style={{ lineHeight: 1.8 }}>
-              {changes.map((line) => (
-                <div key={line.label}>
-                  {line.label}：{line.text}
-                </div>
-              ))}
-            </div>
-          </Descriptions.Item>
-        ) : null}
-      </Descriptions>
-    ),
-  });
+// Fetch the detail again on open so that a revoked viewer cannot open it from cached list data.
+function EventDetail({ row, onClose }: { row: SysOperateLog; onClose: () => void }) {
+  useDialogFocus();
+  const { result, retry } = useReadQuery(operateLogService.get, row.id);
+  const detail = 'data' in result ? result.data : undefined;
+  return <Modal open centered width={662} title={row.actionName} className={modal.create} onCancel={onClose}
+    styles={{ mask: { backgroundColor: 'rgba(27, 33, 68, 0.36)' } }}
+    footer={<Button type="primary" onClick={onClose}>关闭</Button>}>
+    <p className={modal.hint}>操作日志详情</p>
+    {result.loading && <Spin />}
+    {'error' in result && <Alert type="error" message={result.error} action={<Button onClick={retry}>重试</Button>} />}
+    {detail && <dl className={styles.detail}>
+      {Object.entries({ 操作人: detail.userEmail, IP: detail.userIp ?? '未记录', 模块: detail.module,
+        操作对象: detail.target, 操作结果: resultLabel(detail.resultCode), 时间: displayTime(detail.createdAt),
+        变更内容: detail.changes ?? '此历史记录未保存变更内容。' }).map(([key, value]) =>
+          <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
+    </dl>}
+  </Modal>;
 }
 
 export default function SystemOperateLogPage() {
-  const actionRef = useRef<ActionType>();
-
-  const request = useProTableRequest(
-    operateLogService.page,
-    {
-      mapParams: (params) => {
-        let beginTime = params.beginTime as string | undefined;
-        let endTime = params.endTime as string | undefined;
-        if (!beginTime || !endTime) {
-          const [b, e] = rangeLastDays(DEFAULT_RANGE_DAYS);
-          beginTime = toQueryDateTime(b);
-          endTime = toQueryDateTime(e);
-        }
-        return {
-          userEmail: params.userEmail as string | undefined,
-          module: params.module as string | undefined,
-          actionName: params.actionName as string | undefined,
-          success: params.success as boolean | undefined,
-          beginTime,
-          endTime,
-        };
-      },
-      beforeFetch: (_params, query) => {
-        const begin = dayjs(query.beginTime as string);
-        const end = dayjs(query.endTime as string);
-        if (!begin.isValid() || !end.isValid()) {
-          message.warning(fm('system.log.timeInvalid'));
-          return false;
-        }
-        if (end.diff(begin, 'day', true) > MAX_RANGE_DAYS) {
-          message.warning(fm('system.log.rangeTooWide', { days: MAX_RANGE_DAYS }));
-          return false;
-        }
-        return true;
-      },
-    },
-  );
-
-  const moduleValueEnum = Object.fromEntries(
-    MODULE_KEYS.map((value) => [value, { text: fm(`system.log.module.${value}`) }]),
-  );
-
-  const columns: ProColumns<SysOperateLog>[] = [
-    {
-      title: fm('system.log.time'),
-      dataIndex: 'createdAt',
-      valueType: 'dateTimeRange',
-      hideInTable: true,
-      order: 10,
-      initialValue: rangeLastDays(DEFAULT_RANGE_DAYS),
-      formItemProps: {
-        rules: [{ required: true, message: fm('system.log.timeRequired') }],
-      },
-      fieldProps: {
-        allowClear: false,
-        presets: [
-          { label: fm('system.log.last7d'), value: rangeLastDays(7) },
-          { label: fm('system.log.last30d'), value: rangeLastDays(30) },
-        ],
-        showTime: true,
-      },
-      search: {
-        transform: (value) => ({
-          beginTime: value?.[0] ? toQueryDateTime(value[0]) : undefined,
-          endTime: value?.[1] ? toQueryDateTime(value[1]) : undefined,
-        }),
-      },
-    },
-    {
-      title: fm('system.log.time'),
-      dataIndex: 'createdAt',
-      valueType: 'dateTime',
-      search: false,
-      width: 170,
-    },
-    {
-      title: fm('system.log.operator'),
-      dataIndex: 'userEmail',
-      ellipsis: true,
-      width: 200,
-    },
-    {
-      title: 'IP',
-      dataIndex: 'userIp',
-      search: false,
-      width: 130,
-      ellipsis: true,
-      render: (_, row) => row.userIp || fm('common.empty'),
-    },
-    {
-      title: fm('system.log.action'),
-      dataIndex: 'actionName',
-      ellipsis: true,
-      width: 120,
-    },
-    {
-      title: fm('system.log.module'),
-      dataIndex: 'module',
-      width: 110,
-      valueEnum: moduleValueEnum,
-      fieldProps: { allowClear: true },
-      render: (_, row) => moduleLabel(fm, row.module),
-    },
-    {
-      title: fm('system.log.object'),
-      dataIndex: 'bizId',
-      search: false,
-      ellipsis: true,
-      render: (_, row) => objectSummary(fm, row),
-    },
-    {
-      title: fm('system.log.result'),
-      dataIndex: 'success',
-      width: 90,
-      valueType: 'select',
-      fieldProps: {
-        options: [
-          { label: fm('system.log.success'), value: true },
-          { label: fm('system.log.fail'), value: false },
-        ],
-        allowClear: true,
-      },
-      render: (_, row) =>
-        row.resultCode === 0 ? (
-          <Tag color="success">{fm('system.log.success')}</Tag>
-        ) : (
-          <Tag color="error">{fm('system.log.fail')}</Tag>
-        ),
-    },
-    {
-      title: fm('system.log.detail'),
-      valueType: 'option',
-      width: 80,
-      render: (_, row) => [
-        <a key="detail" onClick={() => showDetail(fm, row)}>
-          {fm('system.log.view')}
-        </a>,
-      ],
-    },
-  ];
-
-  return (
-    <PageContainer title={false}>
-      <QueryProTable<SysOperateLog>
-        actionRef={actionRef}
-        columns={columns}
-        form={{
-          ignoreRules: false,
-          initialValues: { createdAt: rangeLastDays(DEFAULT_RANGE_DAYS) },
-        }}
-        search={{ defaultCollapsed: false }}
-        params={{ _range: 'default7d' }}
-        request={request}
-      />
-    </PageContainer>
-  );
+  const [form] = Form.useForm<Filters>();
+  const period = Form.useWatch('period', form);
+  const [query, setQuery] = useState<OperateLogPageQuery & { pageNo: number; pageSize: number }>(() => ({ ...timeWindow(initialFilters), pageNo: 1, pageSize: DEFAULT_PAGE_SIZE }));
+  const { result, retry } = useReadQuery(operateLogService.page, query);
+  const [selected, setSelected] = useState<SysOperateLog>();
+  function search(filters: Filters) {
+    const { userEmail, module, success } = filters;
+    setQuery({ ...query, userEmail, module, success, ...timeWindow(filters), pageNo: 1 });
+  }
+  const page = 'data' in result ? result.data : undefined;
+  return <ConfigProvider button={{ autoInsertSpace: false }} theme={{ token: {
+    colorPrimary: '#1b2144', colorLink: '#665282', colorBorder: '#dde2eb', colorText: '#253047', controlHeight: 44, borderRadius: 6, fontFamily: 'inherit',
+  } }}>
+    <section className={directory.directory}>
+      <header><h1>操作日志</h1><p>按时间、操作人和结果查询审计事件</p></header>
+      <Form form={form} className={directory.filters} initialValues={initialFilters} onFinish={search}>
+        <Form.Item name="period"><Select aria-label="操作时间" options={[
+          { value: 7, label: '操作时间 · 最近 7 天' }, { value: 30, label: '操作时间 · 最近 30 天' },
+          { value: 0, label: '自定义时间' }]} /></Form.Item>
+        {period === 0 && <Form.Item name="range" rules={[{ required: true, message: '请选择时间范围' },
+          { validator: (_, value?: [Dayjs, Dayjs]) => value && value[1].startOf('day').diff(value[0].startOf('day'), 'day') >= 90 ?
+              Promise.reject(new Error('查询范围最多 90 天')) : Promise.resolve() }]}>
+          <DatePicker.RangePicker /></Form.Item>}
+        <Form.Item name="userEmail"><Input allowClear aria-label="操作人" placeholder="操作人" /></Form.Item>
+        <Form.Item name="module"><Select allowClear aria-label="模块" placeholder="模块" options={[{ value: 'system', label: '用户管理' }]} /></Form.Item>
+        <Form.Item name="success"><Select allowClear aria-label="操作结果" placeholder="操作结果" options={[
+          { value: true, label: '成功' }, { value: false, label: '失败' }]} /></Form.Item>
+        <div className={directory.buttons}><Button type="primary" htmlType="submit">查询</Button>
+          <Button onClick={() => { form.resetFields(); search(initialFilters); }}>重置</Button></div>
+      </Form>
+      <section className={directory.results} aria-label="记录列表" aria-busy={result.loading}>
+        <h2>记录列表</h2>
+        {result.loading && <div className={directory.loading}><Spin /></div>}
+        {'error' in result && <Alert type="error" message="日志加载失败" description={result.error}
+          action={<Button onClick={retry}>重试</Button>} />}
+        {page && <><div className={directory.rows}><Table<SysOperateLog> rowKey="id" dataSource={page.list} scroll={{ x: 1080 }}
+          pagination={false} locale={{ emptyText: '暂无符合条件的操作记录' }} columns={[
+            { title: '时间', dataIndex: 'createdAt', width: '15%', render: displayTime }, { title: '操作人', dataIndex: 'userEmail', width: '16%', ellipsis: true },
+            { title: '昵称', dataIndex: 'userNickname', width: '10%', ellipsis: true,
+              render: (_, row) => row.nicknameFromProfile ? `${row.userNickname}（当前）` : row.userNickname ?? '未记录' },
+            { title: 'IP', dataIndex: 'userIp', render: value => value ?? '未记录' }, { title: '操作', dataIndex: 'actionName', width: 120, ellipsis: true },
+            { title: '模块', dataIndex: 'module' }, { title: '操作对象', dataIndex: 'target', width: '14%', ellipsis: true },
+            { title: '结果', dataIndex: 'resultCode', render: code => <Tag bordered={false} color={code === 0 ? 'success' : 'error'}>{resultLabel(code)}</Tag> },
+            { title: '详情', width: 94, render: (_, row) => <Button type="link" onClick={() => setSelected(row)}>查看</Button> },
+          ]} /></div>
+          <footer><span>共 {page.total} 条</span><Pagination current={query.pageNo} total={page.total}
+            pageSize={query.pageSize} showSizeChanger={false} onChange={pageNo => setQuery({ ...query, pageNo })} /></footer></>}
+      </section>
+    </section>
+    {selected && <EventDetail row={selected} onClose={() => setSelected(undefined)} />}
+  </ConfigProvider>;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { roleService } from '../services/roleService';
 
-export function useRoleOptions(enabled: boolean) {
+export function useRoleOptions(enabled: boolean, purpose: 'create' | 'edit' = 'create') {
   const [options, setOptions] = useState<{ label: string; value: number }[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -14,7 +14,7 @@ export function useRoleOptions(enabled: boolean) {
     setLoading(true);
     setFailed(false);
     roleService
-      .listAllSimple(true, true)
+      .listAllSimple(true, true, purpose)
       .then((list) => {
         if (!alive) return;
         setOptions(
@@ -31,7 +31,7 @@ export function useRoleOptions(enabled: boolean) {
     return () => {
       alive = false;
     };
-  }, [enabled, attempt]);
+  }, [enabled, purpose, attempt]);
 
   return { options, loading, failed, retry: () => setAttempt((n) => n + 1) };
 }

@@ -6,7 +6,7 @@ import { renderMenuIcon } from '@/shared/icons/renderMenuIcon';
 import { joinMenuPath } from '@/shared/icons/menuIcons';
 
 // 真实业务切片接通后在这里登记对应的页面。
-const openRoutes: ReadonlySet<string> = new Set(['/analytics', '/finance/payments', '/system/user']);
+const openRoutes: ReadonlySet<string> = new Set(['/campaigns', '/analytics', '/finance/payments', '/system/user', '/system/role', '/system/operate-log']);
 
 export function staffMenus(nodes: MenuNode[], opened = openRoutes, parent = ''): MenuNode[] {
   return nodes.flatMap((node) => {

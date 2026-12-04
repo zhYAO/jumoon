@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.main import app
-from app.iam.accounts import disable_employee, reset_password
+from app.iam.accounts import reset_password, set_employee_enabled
 from app.iam.sessions import COOKIE, COOKIE_PATH
 
 
@@ -93,8 +93,9 @@ def test_disabled_and_throttled_login(employee):
 
 def test_mvp_preset_roles(employee):
     _, db, _, _ = employee
-    expected = {"super_admin", "manager", "pm", "bd", "operator", "finance", "executive"}
-    assert expected <= set(db.scalars(text("SELECT code FROM iam_role")))
+    expected = {"super_admin", "manager", "pm", "bd", "operator", "finance"}
+    codes = set(db.scalars(text("SELECT code FROM iam_role")))
+    assert expected <= codes and "executive" not in codes
 
 
 def test_sign_out_only_ends_current_device(employee):
@@ -123,7 +124,7 @@ def test_account_mutation_revokes_both_devices_on_commit(employee, reset):
             if reset:
                 reset_password(db, uid, replacement)
             else:
-                disable_employee(db, uid)
+                set_employee_enabled(db, uid, enabled=False)
         for client, access in devices:
             assert info(client, access).status_code == 401
             assert client.post(COOKIE_PATH + "/refresh-token").status_code == 401
@@ -137,7 +138,7 @@ def test_rolled_back_disable_preserves_account_and_sessions(employee):
     client, connection, uid, credentials = employee
     access = login(client, credentials)
     with Session(connection, join_transaction_mode="create_savepoint") as db:
-        disable_employee(db, uid)
+        set_employee_enabled(db, uid, enabled=False)
         db.rollback()
     assert info(client, access).status_code == 200
     assert client.post(COOKIE_PATH + "/refresh-token").status_code == 200

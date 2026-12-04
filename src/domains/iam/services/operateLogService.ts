@@ -16,6 +16,9 @@ export type OperateLogPageQuery = PageQuery & {
 
 export const operateLogService = {
   page(params: OperateLogPageQuery) {
-    return apiRequest<PageResult<SysOperateLog>>(`${BASE}/page`, { method: 'GET', params });
+    return apiRequest<PageResult<SysOperateLog>>(`${BASE}/page`, { method: 'GET', params, skipErrorToast: true });
+  },
+  get(id: number) {
+    return apiRequest<SysOperateLog>(`${BASE}/get`, { method: 'GET', params: { id }, skipErrorToast: true });
   },
 };

@@ -32,7 +32,7 @@ def test_access_required(employee):
     assert client.get(PAGE, headers=auth).status_code == 403
 
 
-@pytest.mark.parametrize("code", ["manager", "executive", "super_admin"])
+@pytest.mark.parametrize("code", ["manager", "super_admin"])
 def test_admin_directory(employee, code):
     client, db, uid, credentials = employee
     bind(db, uid, code)
@@ -56,7 +56,7 @@ def test_admin_directory(employee, code):
     assert page(nickname=marker, status=1, pageNo=3, pageSize=1) == {"list": [], "total": 2}
     rid = db.scalar(text("SELECT id FROM iam_role WHERE code=:code"), {"code": code})
     row, = page(email=credentials["email"].upper(), roleId=rid, status=0)["list"]
-    assert set(row) == {"id", "username", "email", "nickname", "createdAt", "status", "roleNames", "passwordResetProtected"}
+    assert set(row) == {"id", "username", "email", "nickname", "createdAt", "status", "roleIds", "roleNames", "canEditProfile", "remark", "managementProtected", "passwordResetProtected"}
     assert row["passwordResetProtected"] is True
     assert row["id"] == uid and row["createdAt"]
     assert page(nickname=marker, roleId=rid) == {"list": [], "total": 0}

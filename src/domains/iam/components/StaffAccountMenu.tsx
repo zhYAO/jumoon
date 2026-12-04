@@ -4,7 +4,7 @@ import { useAuth } from '../hooks/useAuth';
 import { t } from '@/shared/messages';
 
 const roleLabels: Record<string, string> = {
-  super_admin: 'superAdmin', manager: 'manager', executive: 'executive', pm: 'pm',
+  super_admin: 'superAdmin', manager: 'manager', pm: 'pm',
   bd: 'bd', operator: 'operator', finance: 'finance',
 };
 

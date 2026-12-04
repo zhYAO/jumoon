@@ -7,7 +7,6 @@ export default {
   'auth.unavailable': '无权访问此页面',
   'auth.brandSub': '业务管理系统',
   'auth.login': '登录',
-  'auth.loginSuccess': '登录成功',
   'auth.loginFailed': '登录失败',
   'auth.email': '工作邮箱',
   'auth.emailRequired': '请输入工作邮箱',
@@ -31,5 +30,4 @@ export default {
   'auth.confirmPasswordRequired': '请再次输入新密码',
   'auth.passwordMismatch': '两次输入的密码不一致',
   'auth.changePasswordSubmit': '确认修改',
-  'auth.changePasswordSuccess': '密码已修改',
 };

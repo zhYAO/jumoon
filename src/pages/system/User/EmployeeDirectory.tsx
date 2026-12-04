@@ -1,4 +1,7 @@
+import { useDialogFocus } from '@/shared/hooks/useDialogFocus';
 import { t as label } from '@/shared/messages';
+import { useAccess, useModel } from '@umijs/max';
+import { EmployeeEditModal } from '@/domains/iam/components/EmployeeEditModal';
 import { ResetPasswordModal } from '@/domains/iam/components/ResetPasswordModal';
 import { PlusOutlined } from '@ant-design/icons';
 import { Permission } from '@/shared/components/Permission';
@@ -10,6 +13,7 @@ import {
   ConfigProvider,
   Form,
   Input,
+  Modal,
   Pagination,
   Select,
   Spin,
@@ -24,6 +28,7 @@ import type { SysUser } from '@/domains/iam/types';
 import type { PageResult } from '@/shared/api/types';
 import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
 import { isApiError } from '@/shared/api/client';
+import modal from '@/domains/iam/components/UserFormModal/index.less';
 import styles from './directory.less';
 
 type Filters = Pick<UserPageQuery, 'email' | 'nickname' | 'roleId' | 'status'>;
@@ -34,10 +39,15 @@ type DirectoryState =
 
 export default function EmployeeDirectory() {
   const [form] = Form.useForm<Filters>();
+  const access = useAccess();
+  const { setInitialState } = useModel('@@initialState');
+  const [deleteTarget, setDeleteTarget] = useState<SysUser>();
+  const [editTarget, setEditTarget] = useState<SysUser>();
   const [resetTarget, setResetTarget] = useState<SysUser>();
   const [creating, setCreating] = useState(false);
+  useDialogFocus(Boolean(creating || deleteTarget || editTarget || resetTarget));
   const { loading: saving, run } = useAsyncAction();
-  const [query, setQuery] = useState<UserPageQuery>({ pageNo: 1, pageSize: DEFAULT_PAGE_SIZE });
+  const [query, setQuery] = useState<UserPageQuery & { pageNo: number; pageSize: number }>({ pageNo: 1, pageSize: DEFAULT_PAGE_SIZE });
   const [state, setState] = useState<DirectoryState>({ status: 'loading' });
   const [roles, setRoles] = useState<{ label: string; value: number }[]>([]);
   const rolesLoaded = useRef(false);
@@ -55,6 +65,11 @@ export default function EmployeeDirectory() {
         if (options) {
           setRoles(options.map(({ id, name }) => ({ label: name, value: id })));
           rolesLoaded.current = true;
+        }
+        const lastPage = Math.max(1, Math.ceil(page.total / query.pageSize));
+        if (query.pageNo > lastPage) {
+          setQuery({ ...query, pageNo: lastPage });
+          return;
         }
         setState({ status: 'ready', page });
       })
@@ -218,11 +233,17 @@ export default function EmployeeDirectory() {
                       width: '22%',
                       render: (value) => (value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '—'),
                     },
-                    { title: '操作', width: 104, render: (_, row) => row.passwordResetProtected ? '—' : (
-                      <Permission accessKey="canUserUpdatePassword" fallback="—">
-                        <Button type="link" onClick={() => setResetTarget(row)}>重置密码</Button>
-                      </Permission>
-                    ) },
+                    { title: '操作', width: 196, render: (_, row) => {
+                      const edit = access.canUserUpdate && row.canEditProfile === true;
+                      const reset = access.canUserUpdatePassword && !row.passwordResetProtected;
+                      const remove = access.canUserDelete && row.managementProtected === false;
+                      if (!edit && !reset && !remove) return '—';
+                      return <span className={styles.actions}>
+                        {edit && <Button type="link" onClick={() => setEditTarget(row)}>编辑</Button>}
+                        {reset && <Button type="link" onClick={() => setResetTarget(row)}>重置密码</Button>}
+                        {remove && <Button type="link" danger onClick={() => setDeleteTarget(row)}>删除</Button>}
+                      </span>;
+                    } },
                   ]}
                 />
               </div>
@@ -249,6 +270,28 @@ export default function EmployeeDirectory() {
           )}
         </section>
       </section>
+      {deleteTarget && <Modal open centered width={584} className={modal.create} styles={{ mask:{ background:'rgba(27,33,68,.4)' } }} title="确认删除用户？" closable={false}
+        okText="确认删除" cancelText="取消" okButtonProps={{ danger:true,style:{ background:'#a13d4d', borderColor:'#1b2144', minWidth:116 } }} confirmLoading={saving} cancelButtonProps={{ disabled:saving }}
+        onCancel={() => { if (!saving) setDeleteTarget(undefined); }} onOk={async () => {
+          if (saving || !await run(() => userService.remove(deleteTarget.id), '用户已删除')) return;
+          setDeleteTarget(undefined);
+          setQuery(current => ({ ...current }));
+        }}>
+        <p><strong>{deleteTarget.nickname} · {deleteTarget.email}</strong></p>
+        <p>删除后，此员工将无法再登录 JUMOON，所有会话立即失效。已有项目和付款记录保留原归属。</p>
+      </Modal>}
+      {editTarget && <EmployeeEditModal user={editTarget} onCancel={() => setEditTarget(undefined)}
+        onSaved={nickname => {
+          if (nickname) {
+            void setInitialState(current => {
+              if (!current?.permissionInfo || current.currentUser?.id !== editTarget.id) return current;
+              const user = { ...current.currentUser, nickname };
+              return { ...current, name: nickname, currentUser: user, permissionInfo: { ...current.permissionInfo, user } };
+            });
+          }
+          setEditTarget(undefined);
+          setQuery(current => ({ ...current }));
+        }} />}
       {resetTarget && <ResetPasswordModal user={resetTarget} onClose={() => setResetTarget(undefined)} />}
       <UserFormModal
         open={creating}

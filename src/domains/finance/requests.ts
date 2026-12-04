@@ -1,0 +1,50 @@
+import { apiRequest } from '@/shared/api/client';
+
+export const states = { pending: '待审核', approved: '待付款', returned: '待补充', withdrawn: '已撤回', paid: '已付款' };
+export const methods = ['Bank', 'PayPal', 'Wise', 'Zelle'];
+export const currencies = ['USD', 'CNY', 'EUR', 'GBP', 'JPY', 'HKD', 'SGD', 'AUD', 'CAD'];
+export type PaymentState = keyof typeof states;
+export type ProjectOption = { id: number; name: string };
+export type View = 'mine' | 'queue' | 'all';
+export type Filters = { view: View; projectId?: number; method?: string; state?: PaymentState; keyword?: string; pageNo: number };
+export type Attachment = { name: string; content: string };
+export type PaymentFields = {
+  projectId: number; creatorName: string; amount: string; currency: string; method: string; payeeInfo: string;
+  country?: string; urgent?: boolean; cooperationMonth?: string; remark?: string; attachment?: Attachment;
+};
+export type RequestRow = {
+  id: number; applicationNo: string; projectId: number; project: string; applicantId: number; applicant: string;
+  creatorName: string; amount: string; currency: string; method: string; state: PaymentState; version: number; createdAt: string | null;
+};
+export type RequestDetail = RequestRow & {
+  country: string; urgent: boolean; cooperationMonth: string; remark: string; paidAt: string | null; payeeInfo: string | null;
+  hasPayeeInfo: boolean; files: { purpose: string; name: string }[];
+  history: { action: string; note: string; actor: string; createdAt: string; snapshot: (Omit<PaymentFields,'projectId'|'payeeInfo'> & { project: string; month: string }) | null }[];
+};
+export type Action = 'withdraw' | 'resubmit' | 'return' | 'approve' | 'pay';
+export type ActionBody = { action: Action; version: number; reason?: string; payment?: PaymentFields; paidAt?: string; receipt?: Attachment };
+const path = '/admin-api/finance/requests';
+export const requests = {
+  page: (params: Filters) => apiRequest<{ list: RequestRow[]; total: number; projects: ProjectOption[] }>(path + '/page', { params, skipErrorToast: true }),
+  detail: (id: number) => apiRequest<RequestDetail>(path + '/' + id, { skipErrorToast: true }),
+  create: (data: PaymentFields, requestId: string) => apiRequest<number>(path + '/create', { method: 'POST', data: { ...data, requestId }, skipErrorToast: true }),
+  act: (id: number, data: ActionBody, requestId: string) => apiRequest<number>(path + '/' + id + '/action', { method: 'PUT', data: { ...data, requestId }, skipErrorToast: true }),
+  file: (id: number, purpose: string) => apiRequest<Attachment & { type: string }>(path + '/' + id + '/file/' + purpose),
+};
+
+export function readFile(file: File): Promise<Attachment> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name: file.name, content: String(reader.result).split(',')[1] });
+    reader.onerror = () => reject(new Error('文件读取失败，请重新选择'));
+    reader.readAsDataURL(file);
+  });
+}
+export function saveFile(file: Attachment & { type: string }) {
+  const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(file.content), c => c.charCodeAt(0))], { type: file.type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+}

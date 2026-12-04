@@ -3,31 +3,44 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 
-def permission_info(db: Session, user):
-    """Return enabled role grants and their visible ancestors in navigation order."""
-    if user.must_change_password:
-        raise HTTPException(403, "请先修改临时密码")
-    roles = db.scalars(text("""
-        SELECT r.code FROM iam_user_role ur JOIN iam_role r ON r.id=ur.role_id
-        WHERE ur.user_id=:uid AND r.enabled ORDER BY r.code
-    """), {"uid": user.id}).all()
-    super_admin = "super_admin" in roles
-    rows = db.execute(text("""
-        WITH RECURSIVE active AS (
+AUDIT_QUERY = "system:operate-log:query"
+ROLE_QUERY = "system:role:query"
+
+
+def granted_items(db: Session, roles, *, employee_id: int | None = None):
+    """Read active grants for an employee or for a single role under inspection."""
+    return db.execute(text("""
+        WITH RECURSIVE membership AS (
+            SELECT r.id,r.code FROM iam_role r WHERE r.enabled AND r.id=ANY(:role_ids)
+              AND (CAST(:employee_id AS bigint) IS NULL OR EXISTS (
+                  SELECT 1 FROM iam_user_role ur WHERE ur.role_id=r.id AND ur.user_id=:employee_id))
+        ), active AS (
             SELECT m.* FROM iam_menu m WHERE m.parent_id IS NULL AND m.enabled
             UNION ALL
             SELECT m.* FROM iam_menu m JOIN active p ON m.parent_id=p.id WHERE m.enabled
         )
-        SELECT a.*, (:super_admin OR EXISTS (
-            SELECT 1 FROM iam_role_menu rm
-            JOIN iam_role r ON r.id=rm.role_id AND r.enabled
-            JOIN iam_user_role ur ON ur.role_id=r.id
-            WHERE ur.user_id=:uid AND rm.menu_id=a.id
-        )) AS granted FROM active a ORDER BY a.sort, a.id
-    """), {"uid": user.id, "super_admin": super_admin}).all()
+        SELECT a.*, (EXISTS (SELECT 1 FROM membership WHERE code='super_admin') OR EXISTS (
+            SELECT 1 FROM iam_role_menu rm JOIN membership r ON r.id=rm.role_id WHERE rm.menu_id=a.id
+        )) AS granted FROM active a
+        WHERE a.permission IS NULL OR a.permission NOT IN (:audit_query,:role_query)
+              OR EXISTS (SELECT 1 FROM membership WHERE code IN ('super_admin','manager'))
+        ORDER BY a.sort,a.id
+    """), {"role_ids": [role.id for role in roles], "employee_id": employee_id,
+           "audit_query": AUDIT_QUERY, "role_query": ROLE_QUERY}).all()
+
+
+def permission_info(db: Session, user):
+    """Return enabled role grants and their visible ancestors in navigation order."""
+    if user.must_change_password:
+        raise HTTPException(403, "请先修改临时密码")
+    roles = db.execute(text("""
+        SELECT r.id,r.code FROM iam_user_role ur JOIN iam_role r ON r.id=ur.role_id
+        WHERE ur.user_id=:uid AND r.enabled ORDER BY r.code
+    """), {"uid": user.id}).all()
+    codes = [role.code for role in roles]
     children = {}
     permissions = set()
-    for item in rows:
+    for item in granted_items(db, roles, employee_id=user.id):
         if item.granted and item.permission:
             permissions.add(item.permission)
         children.setdefault(item.parent_id, []).append(item)
@@ -45,5 +58,5 @@ def permission_info(db: Session, user):
 
     return {"user": {"id": user.id, "email": user.email, "username": user.email,
                      "nickname": user.nickname, "deptId": user.dept_id},
-            "roles": roles, "permissions": sorted(permissions), "menus": menu_tree(None),
-            "isSuperAdmin": super_admin, "mustChangePassword": False}
+            "roles": codes, "permissions": sorted(permissions), "menus": menu_tree(None),
+            "isSuperAdmin": "super_admin" in codes, "mustChangePassword": False}

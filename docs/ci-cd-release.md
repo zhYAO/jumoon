@@ -1,6 +1,6 @@
 # JUMOON 自动发布规则
 
-状态为待实施。仓库目前有 Umi 前端、Dockerfile 和 Nginx 配置，尚无后端实现和 GitHub Actions 工作流。开发顺序是先建立无生产凭证的前端 PR 检查，后端可运行后再接入 PostgreSQL 集成测试、双镜像候选及发布演练。生产由维护者选择版本并手动触发，流水线通过同地域阿里云 ACR 发布到单台 Linux ECS 上的 Docker Compose。单机更新允许短暂中断，正式发布前确定维护窗口。
+发布流水线待实施。当前 Umi 前端与 FastAPI 已完成本地 PostgreSQL 联调，仓库提供前端 Dockerfile 与 Nginx 配置。发布前需接入 GitHub Actions、双镜像候选和发布演练。生产由维护者选择版本并手动触发，流水线通过同地域阿里云 ACR 发布到单台 Linux ECS 上的 Docker Compose。单机更新允许短暂中断，正式发布前确定维护窗口。
 
 ## GitHub 流水线
 
