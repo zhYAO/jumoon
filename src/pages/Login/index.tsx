@@ -32,7 +32,6 @@ export default function LoginPage() {
 
   return (
     <AuthFrame title={t('auth.loginTitle')}>
-      <p className={styles.hint}>{t('auth.loginHint')}</p>
       <Form
         form={form}
         className={styles.form}

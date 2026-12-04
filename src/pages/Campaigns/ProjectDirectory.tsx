@@ -4,6 +4,7 @@ import { Alert, Button, ConfigProvider, Form, Input, Modal, Spin, Table, message
 import { useRef, useState } from 'react';
 import { projectService, type Project } from '@/domains/projects/service';
 import { ListPagination } from '@/shared/components/ListPagination';
+import { PageHeader } from '@/shared/components/PageHeader';
 import { Permission } from '@/shared/components/Permission';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
 import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
@@ -52,8 +53,11 @@ export default function ProjectDirectory() {
   function search(name: string) { setQuery({ ...query,name: name.trim(),pageNo: 1 }); }
   return <ConfigProvider button={listButtonConfig} theme={listPageTheme}>
     <section className="jumoon-directory">
-      <header><Permission accessKey="canProjectCreate"><Button type="primary" className="jumoon-directory-add" icon={<PlusOutlined />} onClick={() => setCreating(true)}>新建项目</Button></Permission>
-        <h1>项目管理</h1><p>维护付款管理与财务看板使用的项目名册。</p></header>
+      <PageHeader title="项目管理" actions={
+        <Permission accessKey="canProjectCreate">
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>新建项目</Button>
+        </Permission>
+      } />
       <Form className="jumoon-directory-filters" onFinish={() => search(draft)}><Input aria-label="搜索项目名称" placeholder="搜索项目名称"
         style={{ maxWidth:392 }} allowClear maxLength={160} value={draft} onChange={e => setDraft(e.target.value)} />
         <div className="jumoon-directory-filter-actions"><Button type="primary" htmlType="submit">查询</Button><Button onClick={() => { setDraft(''); search(''); }}>重置</Button></div>

@@ -2,6 +2,7 @@ import { history, useAccess, useLocation } from '@umijs/max';
 import { ConfigProvider, Tabs } from 'antd';
 import { lazy, Suspense, useState } from 'react';
 import type { View } from '@/domains/finance/requests';
+import { PageHeader } from '@/shared/components/PageHeader';
 import { listButtonConfig, listPageTheme } from '@/shared/theme';
 import PaidPayments from './PaidPayments';
 import RequestList from './RequestList';
@@ -23,9 +24,9 @@ export default function PaymentsWorkspace() {
   const requested = params.get('view') || (params.has('projectId') ? 'paid' : '');
   const view = keys.find(k => k === requested) || keys[0];
   return <ConfigProvider button={listButtonConfig} theme={listPageTheme}>
-    <main className={`${styles.page} ${styles.workspace}`}><h1>付款管理</h1>
-      <p>{view === 'mine' ? '提交关联项目的付款申请，查看本人发起的记录。' : view === 'queue' ? '处理待审核和待付款申请。' : view === 'paid' ? '按项目核对付款完成时间与付款凭证。' : '在同一列表查看角色数据范围内的付款记录。'}</p>
-      <Tabs activeKey={view} items={keys.map(key => ({ key,label:labels[key] }))}
+    <main className={`${styles.page} ${styles.workspace}`}>
+      <PageHeader title="付款管理" />
+      <Tabs animated={false} activeKey={view} items={keys.map(key => ({ key,label:labels[key] }))}
         onChange={key => history.replace({ pathname:location.pathname,search:'view=' + key })} />
       {view === 'paid' ? <PaidPayments open={setPaidDetail} /> : <RequestList key={view} view={view} />}
       {paidDetail != null && <Suspense fallback={null}><ExistingPayment mode="detail" id={paidDetail} projects={[]} close={() => setPaidDetail(undefined)} saved={() => setPaidDetail(undefined)} /></Suspense>}

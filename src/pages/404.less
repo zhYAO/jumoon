@@ -11,12 +11,13 @@
   font-size: 24px;
 }
 .message {
-  margin: ~"max(32px, calc(50vh - 335px))" auto 0;
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  margin: ~"max(32px, calc(50vh - 288px))" auto 0;
   padding: 0 24px 48px;
   text-align: center;
   .code { color: #9584b7; font-size: clamp(80px, 10vw, 120px); font-weight: 700; line-height: 1.2; }
-  h1 { margin: 28px 0 18px; font-size: 32px; line-height: 42px; }
-  p { margin: 0 0 47px; font-size: 16px; line-height: 24px; color: #505a70; }
   button {
     width: 160px;
     height: 44px;

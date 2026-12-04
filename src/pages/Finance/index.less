@@ -1,6 +1,5 @@
 .page {
-  min-height: 100%; margin-block: 8px; color: #1b2144;
-  h1 { margin: 0 0 8px; font-size: 36px; line-height: 48px; font-weight: 700; }
+  min-height: 100%; color: #1b2144;
   h2, h3 { margin: 0 0 6px; font-weight: 700; }
   h2 { font-size: 20px; }
   h3 { font-size: 18px; }
@@ -49,20 +48,35 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 80px);
+  height: var(--jumoon-staff-content-height);
   min-height: 0;
-  > h1, > p, > .filters, > :global(.ant-tabs) { flex: none; }
-  .filters { padding: 14px 16px; margin-bottom: 20px; }
+  > .filters, > :global(.ant-tabs) { flex: none; }
+  .filters { padding: 14px 16px; margin-bottom: 16px; }
   .filters label, .filterField { min-width: 0; width: 154px; max-width: 100%; }
   .filters label:has(> :global(.ant-input-affix-wrapper)), .filters label:has([aria-label="项目"]) { width: min(240px, 100%); }
   .filters :global(.ant-select), .filters :global(.ant-picker) { width: 100%; font-weight: normal; }
   .filters input { font-weight: normal; }
   :global(.ant-tabs-nav) { min-height: 52px; margin-bottom: 18px; }
-  > p { margin-bottom: 20px; }
   :global(.ant-tabs-tab) { padding: 12px 24px; margin: 0 !important; color: #505a70; }
   :global(.ant-tabs-tab-active) { background: #f3f0f7; border-radius: 6px 6px 0 0; font-weight: 700; }
   :global(.ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn) { color: #1b2144; text-shadow: none; }
-  :global(.ant-tabs-ink-bar) { height: 3px !important; background: #685384; }
+  :global(.ant-tabs-ink-bar) { display: none; }
+  :global(.ant-tabs-tab-active)::after {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    height: 3px;
+    background: #685384;
+    content: '';
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.ant-tabs-tab-active)::after { animation: tabUnderlineIn 160ms ease-out; }
+  }
+}
+@keyframes tabUnderlineIn {
+  from { opacity: .6; transform: scaleX(.85); }
+  to { opacity: 1; transform: scaleX(1); }
 }
 .paymentResults {
   min-width: 0;
@@ -93,7 +107,7 @@
     .requestRows, .paidRows { max-height: 65dvh; }
   }
 }
-.newRequest { position: absolute; inset-inline-end: 0; top: 4px; height: 44px; padding-inline: 24px; }
+.newRequest { position: absolute; inset-inline-end: 0; top: 0; height: 44px; padding-inline: 24px; }
 .pending { color: #805b1c; background: #fcf0d7; }
 .approved, .returned { color: #685384; background: #eee7f6; }
 .paid { color: #2e6c54; background: #e6f2eb; }

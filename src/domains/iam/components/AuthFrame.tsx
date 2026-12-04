@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ConfigProvider } from 'antd';
 import { t } from '@/shared/messages';
+import { PageTitle } from '@/shared/components/PageHeader';
 import styles from '@/pages/Login/index.less';
 
 type AuthFrameProps = {
@@ -38,7 +39,7 @@ export function AuthFrame({ title, children, passwordChange = false }: AuthFrame
         </aside>
         <main className={styles.panel}>
           <div className={`${styles.formWrap} ${passwordChange ? styles.passwordChange : ''}`}>
-            <h1>{title}</h1>
+            <PageTitle>{title}</PageTitle>
             {children}
           </div>
         </main>

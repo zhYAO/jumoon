@@ -8,7 +8,6 @@ export default {
   'layout.logout': '退出登录',
   'layout.loggedOut': '已退出',
   'layout.notFound': '页面不存在',
-  'layout.notFoundHint': '你访问的页面可能已移动，或链接有误。',
   'layout.collapseMenu': '收起侧栏',
   'layout.expandMenu': '展开侧栏',
   'layout.backHome': '返回首页',

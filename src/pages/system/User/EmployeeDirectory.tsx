@@ -6,6 +6,7 @@ import { IdentityCell } from '@/domains/iam/components/IdentityCell';
 import { ResetPasswordModal } from '@/domains/iam/components/ResetPasswordModal';
 import { PlusOutlined } from '@ant-design/icons';
 import { ListPagination } from '@/shared/components/ListPagination';
+import { PageHeader } from '@/shared/components/PageHeader';
 import { Permission } from '@/shared/components/Permission';
 import { UserFormModal } from '@/domains/iam/components/UserFormModal';
 import { useAsyncAction } from '@/shared/hooks/useAsyncAction';
@@ -101,10 +102,9 @@ export default function EmployeeDirectory() {
   return (
     <ConfigProvider button={listButtonConfig} theme={employeeDirectoryTheme}>
       <section className="jumoon-directory">
-        <header>
+        <PageHeader title={title} actions={
           <Permission accessKey="canUserCreate">
             <Button
-              className="jumoon-directory-add"
               type="primary"
               icon={<PlusOutlined />}
               onClick={() => setCreating(true)}
@@ -112,9 +112,7 @@ export default function EmployeeDirectory() {
               {label('system.user.addUser')}
             </Button>
           </Permission>
-          <h1>{title}</h1>
-          <p>{label('system.user.subtitle')}</p>
-        </header>
+        } />
         <Form form={form} className="jumoon-directory-filters" onFinish={search}>
           <Form.Item name="email">
             <Input

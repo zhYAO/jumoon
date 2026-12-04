@@ -26,8 +26,6 @@ export default function ChangePasswordPage() {
 
   return (
     <AuthFrame passwordChange title={t('auth.changePasswordTitle')}>
-      <p className={styles.hint}>{t('auth.changePasswordHint')}</p>
-
       <Form
         form={form}
         className={styles.form}

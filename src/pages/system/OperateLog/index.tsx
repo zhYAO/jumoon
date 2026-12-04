@@ -6,6 +6,7 @@ import { IdentityCell } from '@/domains/iam/components/IdentityCell';
 import { operateLogService, type OperateLogPageQuery } from '@/domains/iam/services/operateLogService';
 import type { SysOperateLog } from '@/domains/iam/types';
 import { ListPagination } from '@/shared/components/ListPagination';
+import { PageHeader } from '@/shared/components/PageHeader';
 import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
 import { listButtonConfig, systemListPageTheme } from '@/shared/theme';
@@ -62,7 +63,7 @@ export default function SystemOperateLogPage() {
   const page = 'data' in result ? result.data : undefined;
   return <ConfigProvider button={listButtonConfig} theme={systemListPageTheme}>
     <section className="jumoon-directory">
-      <header><h1>操作日志</h1><p>按时间、模块、操作人和结果查询审计事件</p></header>
+      <PageHeader title="操作日志" />
       <Form form={form} className="jumoon-directory-filters" initialValues={initialFilters} onFinish={search}>
         <Form.Item name="period"><Select aria-label="操作时间" options={[
           { value: 7, label: '操作时间 · 最近 7 天' }, { value: 30, label: '操作时间 · 最近 30 天' },

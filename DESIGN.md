@@ -22,7 +22,7 @@
 
 状态标签同时显示状态文字。文字对比度至少 4.5∶1。设计稿标注正文对白底 13.2∶1，辅助文字对页面底色 6.4∶1。
 
-设计字体为 Noto Sans SC，Web 端按仓库系统字体栈回退。页面标题 32–40 px 粗体，区块标题 20–24 px 粗体，正文及主要信息 14–16 px 常规或粗体，表格辅助信息 12–13 px 常规。 [视觉基础 · 267:3](https://www.figma.com/design/wDSnjeE2cYlD98Tmq07hxx/jumoon?node-id=267-3) · [Web 字体栈](src/global.less)
+设计字体为 Noto Sans SC，Web 端按仓库系统字体栈回退。页头使用单行 20 px 粗体标题，行高 28 px。区块标题 20–24 px 粗体，正文及主要信息 14–16 px 常规或粗体，表格辅助信息 12–13 px 常规。 [视觉基础 · 267:3](https://www.figma.com/design/wDSnjeE2cYlD98Tmq07hxx/jumoon?node-id=267-3) · [公共页头](src/shared/components/PageHeader/index.tsx)
 
 ## 布局与导航
 
@@ -40,7 +40,7 @@
 
 按已确认的单语言要求，后台统一使用简体中文。登录和首次改密页省去画板右上角的语言控件，侧栏账号菜单仅提供退出。菜单项按当前员工真实授权排列，画板上的示例业务不占预留空行。
 
-右侧内容区使用视口高度。长列表固定表头和分页，表体独立滚动；窄屏筛选条件换行，超宽表格横向滚动。 [布局与导航 · 288:4895](https://www.figma.com/design/wDSnjeE2cYlD98Tmq07hxx/jumoon?node-id=288-4895)
+右侧内容区使用视口高度。桌面业务页头从 y = 16 开始，高 44 px，页面操作按钮与标题同行，首个筛选区或页签从 y = 72 开始。长列表固定表头和分页，表体独立滚动；窄屏筛选条件换行，超宽表格横向滚动。 [布局与导航 · 288:4895](https://www.figma.com/design/wDSnjeE2cYlD98Tmq07hxx/jumoon?node-id=288-4895) · [财务看板 · 288:850](https://www.figma.com/design/wDSnjeE2cYlD98Tmq07hxx/jumoon?node-id=288-850)
 
 项目入口面向商务、项目负责人；运营可进入付款管理，财务可进入财务看板和付款管理。用户管理、角色管理和操作日志按系统权限显示。Figma 原稿将老板和管理员分列。2026-12-04 确认合并后，界面统一展示六个角色：超级管理员、管理员、项目经理、商务 BD、运营、财务。本轮业务确认每人至少绑定一个固定权限岗位，可多选，权限与数据范围取启用岗位的并集，管理员可有多人，初始超管全系统最多一人且只通过初始化命令开通。两者均可查全部操作日志。原老板账号按管理员展示、筛选和授权。角色管理提供六个岗位的查询与详情，员工多岗位分配在用户管理中完成。具体菜单与操作逐项对应角色画板。员工只能看到已开放且有权访问的入口；当前没有可用入口时显示「暂无可访问功能」，仍可退出。 [角色权限](https://www.figma.com/design/wDSnjeE2cYlD98Tmq07hxx/jumoon?node-id=278-2827) · [数据范围](https://www.figma.com/design/wDSnjeE2cYlD98Tmq07hxx/jumoon?node-id=278-2953)
 
@@ -70,9 +70,9 @@
 
 ## 账户页面对照
 
-- **登录。** 1440 × 900 时左侧品牌区宽 600 px，深蓝底配金色月牙、JUMOON 字标和「业务管理系统」。表单左缘 x = 786，宽 438 px，标题顶部 y = 258。说明为「使用公司邮箱登录 JUMOON。」。输入框画板高 43 px，提交按钮高 48 px、圆角 7 px。 [登录 · 267:447](https://www.figma.com/design/wDSnjeE2cYlD98Tmq07hxx/jumoon?node-id=267-447)
-- **首次改密。** 沿用登录分栏。说明为「请先修改临时密码，再继续使用系统。」。依次展示「当前密码」「新密码」「确认新密码」，新密码提示「至少 6 个字符」。提交按钮下方居中放置「退出登录」。 [首次改密 · 267:473](https://www.figma.com/design/wDSnjeE2cYlD98Tmq07hxx/jumoon?node-id=267-473)
-- **404。** 页顶淡紫细线、左上 JUMOON 字标，主体居中显示淡紫色 404、「页面不存在」及「你访问的页面可能已移动，或链接有误。」。深蓝色「返回首页」按钮为 160 × 44 px。 [404 · 267:504](https://www.figma.com/design/wDSnjeE2cYlD98Tmq07hxx/jumoon?node-id=267-504)
+- **登录。** 1440 × 900 时左侧品牌区宽 600 px，深蓝底配金色月牙、JUMOON 字标和「业务管理系统」。表单左缘 x = 786，宽 438 px，标题顶部 y = 292。输入框画板高 43 px，提交按钮高 48 px、圆角 7 px。 [登录 · 267:447](https://www.figma.com/design/wDSnjeE2cYlD98Tmq07hxx/jumoon?node-id=267-447)
+- **首次改密。** 沿用登录分栏，1440 × 900 时标题顶部 y = 275。依次展示「当前密码」「新密码」「确认新密码」，新密码提示「至少 6 个字符」。提交按钮下方居中放置「退出登录」。 [首次改密 · 267:473](https://www.figma.com/design/wDSnjeE2cYlD98Tmq07hxx/jumoon?node-id=267-473)
+- **404。** 页顶淡紫细线、左上 JUMOON 字标。主体居中显示 404、「页面不存在」和 160 × 44 px 的深蓝色「返回首页」按钮。 [404 · 267:504](https://www.figma.com/design/wDSnjeE2cYlD98Tmq07hxx/jumoon?node-id=267-504)
 
 开发时先定位具体子画板，在相同视口下对照页面位置、字号、状态和操作反馈。对照截图保存在仓库外。
 

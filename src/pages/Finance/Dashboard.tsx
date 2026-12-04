@@ -4,6 +4,7 @@ import { history, useAccess } from '@umijs/max';
 import { financeQueries } from '@/domains/finance/queries';
 import { DashboardChart } from '@/domains/finance/charts/DashboardChart';
 import { amountBarChart, paymentMethodPie } from '@/domains/finance/charts/chartOptions';
+import { PageHeader } from '@/shared/components/PageHeader';
 import { ProjectFilters, useFinanceQuery } from './FinanceQuery';
 import styles from './index.less';
 
@@ -38,7 +39,7 @@ export default function Dashboard() {
     history.push({ pathname: '/finance/payments', search: params.toString() });
   }
   return <main className={styles.page}>
-    <h1>财务看板</h1><p>按项目和币种查看已付支出趋势及付款方式分布。</p>
+    <PageHeader title="财务看板" />
     <ProjectFilters catalog={filterData} change={change} />
     {data ? <>
       <section className={`jumoon-card ${styles.total}`}>

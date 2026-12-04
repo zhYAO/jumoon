@@ -1,5 +1,4 @@
 export default {
-  'auth.loginHint': '使用公司邮箱登录 JUMOON。',
   'auth.loginTitle': '登录 JUMOON',
   'auth.noMenus': '暂无可访问功能',
   'auth.loadFailed': '暂时无法读取员工信息',
@@ -20,7 +19,6 @@ export default {
   'auth.passwordRequired': '请输入密码',
   'auth.sessionExpired': '登录已过期，请重新登录',
   'auth.changePasswordTitle': '修改密码',
-  'auth.changePasswordHint': '请先修改临时密码，再继续使用系统。',
   'auth.oldPassword': '当前密码',
   'auth.oldPasswordRequired': '请输入当前密码',
   'auth.newPassword': '新密码',
