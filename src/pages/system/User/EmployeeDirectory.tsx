@@ -6,7 +6,7 @@ import { IdentityCell } from '@/domains/iam/components/IdentityCell';
 import { ResetPasswordModal } from '@/domains/iam/components/ResetPasswordModal';
 import { PlusOutlined } from '@ant-design/icons';
 import { ListPagination } from '@/shared/components/ListPagination';
-import { PageHeader } from '@/shared/components/PageHeader';
+import { PageLayout } from '@/shared/components/PageLayout';
 import { Permission } from '@/shared/components/Permission';
 import { UserFormModal } from '@/domains/iam/components/UserFormModal';
 import { useAsyncAction } from '@/shared/hooks/useAsyncAction';
@@ -101,8 +101,10 @@ export default function EmployeeDirectory() {
   const disabled = label('common.disabled');
   return (
     <ConfigProvider button={listButtonConfig} theme={employeeDirectoryTheme}>
-      <section className="jumoon-directory">
-        <PageHeader title={title} actions={
+      <PageLayout
+        className="jumoon-directory"
+        title={title}
+        actions={
           <Permission accessKey="canUserCreate">
             <Button
               type="primary"
@@ -112,7 +114,8 @@ export default function EmployeeDirectory() {
               {label('system.user.addUser')}
             </Button>
           </Permission>
-        } />
+        }
+      >
         <Form form={form} className="jumoon-directory-filters" onFinish={search}>
           <Form.Item name="email">
             <Input
@@ -251,7 +254,7 @@ export default function EmployeeDirectory() {
             </>
           )}
         </section>
-      </section>
+      </PageLayout>
       {deleteTarget && <Modal open centered width={584} className="jumoon-dialog" styles={{ mask:{ background:'rgba(27,33,68,.4)' } }} title="确认删除用户？" closable={false}
         okText="确认删除" cancelText="取消" okButtonProps={{ danger:true,style:{ background:'#a13d4d', borderColor:'#1b2144', minWidth:116 } }} confirmLoading={saving} cancelButtonProps={{ disabled:saving }}
         onCancel={() => { if (!saving) setDeleteTarget(undefined); }} onOk={async () => {
