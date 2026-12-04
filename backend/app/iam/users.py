@@ -10,10 +10,10 @@ from sqlalchemy.orm import Session
 from app.db import database
 from .accounts import reset_password, set_employee_enabled
 from .audit import record_employee_event, role_change_text
-from .permissions import permission_info
+from .permissions import authorized_employee, employee_access, has_permission
 from .scope import visible_employees
 from .auth import same_origin
-from .sessions import authenticate, hasher
+from .sessions import hasher
 
 router = APIRouter(prefix="/admin-api/system")
 
@@ -48,19 +48,6 @@ class QueryResult[T](TypedDict):
     code: int
     data: T
     msg: str
-
-
-def authorized_employee(request: Request, db: Session, permission: str):
-    user = authenticate(db, request.headers.get("authorization", ""))
-    info = permission_info(db, user)
-    if not info["isSuperAdmin"] and permission not in info["permissions"]:
-        raise HTTPException(403, "无权执行此操作")
-    return user, info
-
-
-def employee_access(request: Request, db: Session, permission: str):
-    user, _ = authorized_employee(request, db, permission)
-    return user
 
 
 def directory_reader(request: Request, db: Session = Depends(database)):
@@ -158,7 +145,7 @@ def employee_page(reader=Depends(directory_reader), db: Session = Depends(databa
                   status: Annotated[int | None, Query(ge=0, le=1)] = None) -> QueryResult[EmployeePage]:
     """Count and paginate the same visible rows before loading the page's role labels."""
     user, info = reader
-    editor = info["isSuperAdmin"] or "system:user:update" in info["permissions"]
+    editor = has_permission(info, "system:user:update")
     predicates = []
     params = {"uid": user.id, "size": pageSize, "offset": (pageNo - 1) * pageSize}
     if email.strip():
@@ -279,7 +266,6 @@ def update_employee(data: EmployeeUpdate, request: Request, db: Session = Depend
         current = set(db.scalars(text("SELECT role_id FROM iam_user_role WHERE user_id=:id"), {"id": target}))
         # A retry of the same save is safe, but a stale form must not undo a colleague's changes.
         if current != selected and data.originalRoleIds is not None and current != set(data.originalRoleIds):
-            # The stale form was rejected before any employee mutation.
             record_employee_event(db, request, actor, target, "system:user:assign-role", "角色已由其他人修改，本次未保存。", 409)
             db.commit()
             raise HTTPException(409, "角色已由其他人修改，请刷新列表后重试")

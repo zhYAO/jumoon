@@ -1,18 +1,23 @@
 """Read completed disbursements from the employee's authorized ledger."""
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import Field, StringConstraints
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import database
+from app.iam.permissions import employee_access
 from app.iam.scope import visible_employees
-from app.iam.users import employee_access
 
 router = APIRouter(prefix="/admin-api/finance")
-PROJECT = Annotated[int | None, Query(gt=0)]
-CURRENCY = Annotated[str | None, Query(pattern="^[A-Z]{3}$")]
+PROJECT = Annotated[Annotated[int, Field(gt=0)] | Literal["all"] | None, Query()]
+CURRENCY = Annotated[Annotated[str, StringConstraints(pattern="^[A-Z]{3}$")] | Literal["all"] | None, Query()]
+PAYMENT_PAGE_SIZE = 20
+PAID_KEYWORD_MAX_LENGTH = 128
+PAID_KEYWORD_MATCH = """(strpos(lower(paid.application_no),lower(:keyword))>0
+    OR strpos(lower(paid.creator_name),lower(:keyword))>0)"""
 
 # Operators can read only records they handled. Other enabled roles contribute
 # their configured scopes. Viewing a project never grants its other payments.
@@ -24,7 +29,8 @@ SCOPE = visible_employees(operator_is_personal=True) + """, visible_paid AS (
        OR EXISTS (SELECT 1 FROM viewer WHERE code='super_admin' OR data_scope=1)
 )
 """
-SELECTION = " FROM visible_paid WHERE project_id=:project AND currency=:currency"
+PROJECT_SELECTION = " FROM visible_paid AS paid WHERE (cast(:project AS bigint) IS NULL OR paid.project_id=:project)"
+SELECTION = PROJECT_SELECTION + " AND (cast(:currency AS varchar) IS NULL OR paid.currency=:currency)"
 
 
 def selection(db, uid, project, currency):
@@ -32,16 +38,17 @@ def selection(db, uid, project, currency):
     projects = [dict(row) for row in db.execute(text("SELECT id,name FROM finance_project ORDER BY id")).mappings()]
     if project is None and projects:
         project = projects[0]["id"]
-    if project is not None and not any(row["id"] == project for row in projects):
+    if project not in (None, "all") and not any(row["id"] == project for row in projects):
         raise HTTPException(404, "项目不存在")
-    params["project"] = project
+    params["project"] = None if project == "all" else project
     currencies = db.scalars(text(SCOPE +
-        "SELECT DISTINCT currency FROM visible_paid WHERE project_id=:project ORDER BY currency"), params).all()
-    if currency and currency not in currencies:
+        "SELECT DISTINCT currency" + PROJECT_SELECTION + " ORDER BY currency"), params).all()
+    if currency not in (None, "all") and currency not in currencies:
         raise HTTPException(404, "当前项目没有该币种的已付款记录")
-    params["currency"] = currency or next(iter(currencies), None)
+    selected_currency = currency or next(iter(currencies), None)
+    params["currency"] = None if selected_currency == "all" else selected_currency
     return params, {"projects": projects, "currencies": currencies,
-                    "projectId": project, "currency": params["currency"]}
+                    "projectId": project, "currency": selected_currency}
 
 
 @router.get("/summary")
@@ -50,41 +57,50 @@ def summary(request: Request, projectId: PROJECT = None, currency: CURRENCY = No
     user = employee_access(request, db, "finance:summary:query")
     params, result = selection(db, user.id, projectId, currency)
     groups = db.execute(text(SCOPE + """
-        SELECT to_char(paid_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM') AS month,
+        SELECT currency, to_char(paid_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM') AS month,
                method, sum(amount) AS amount, count(*) AS count
         """ + SELECTION + """
-        GROUP BY GROUPING SETS ((month),(method),()) ORDER BY month,method
+        GROUP BY GROUPING SETS ((currency,month),(currency,method),(currency))
+        ORDER BY currency,month,method
     """), params)
+    by_currency = {}
     result.update(months=[], methods=[], total="0.00", count=0)
     for row in groups:
-        amount = format(row.amount or 0, ".2f")
+        groups_for_currency = by_currency.setdefault(row.currency, {"months": [], "methods": []})
+        amount = format(row.amount, ".2f")
         if row.month:
-            result["months"].append({"name": row.month, "amount": amount})
+            groups_for_currency["months"].append({"name": row.month, "amount": amount})
         elif row.method:
-            result["methods"].append({"name": row.method, "amount": amount})
+            groups_for_currency["methods"].append({"name": row.method, "amount": amount})
         else:
-            result.update(total=amount, count=row.count)
+            groups_for_currency.update(total=amount, count=row.count)
+    result["byCurrency"] = [{"currency": code, **values} for code, values in by_currency.items()]
+    if result["currency"] == "all":
+        result["count"] = sum(group["count"] for group in result["byCurrency"])
+    elif result["currency"] in by_currency:
+        result.update(by_currency[result["currency"]])
     return {"code": 0, "data": result, "msg": ""}
 
 
 @router.get("/paid-page")
 def paid_page(request: Request, projectId: PROJECT = None, currency: CURRENCY = None,
-              keyword: Annotated[str, Query(max_length=128)] = "",
+              keyword: Annotated[str, Query(max_length=PAID_KEYWORD_MAX_LENGTH)] = "",
               method: Annotated[str, Query(max_length=100)] = "", paidOn: date | None = None,
               pageNo: Annotated[int, Query(ge=1, le=10000000)] = 1, db: Session = Depends(database)):
     user = employee_access(request, db, "finance:paid:query")
     params, result = selection(db, user.id, projectId, currency)
     result["methods"] = db.scalars(text(SCOPE + "SELECT DISTINCT method" + SELECTION + " ORDER BY method"), params).all()
-    params.update(keyword=keyword.strip(), method=method, day=paidOn, offset=(pageNo-1)*20)
+    params.update(keyword=keyword.strip(), method=method, day=paidOn,
+                  size=PAYMENT_PAGE_SIZE, offset=(pageNo-1)*PAYMENT_PAGE_SIZE)
     rows = db.execute(text(SCOPE + """, filtered AS (
         SELECT * """ + SELECTION + """
           AND (:method='' OR method=:method)
           AND (cast(:day AS date) IS NULL OR (paid_at AT TIME ZONE 'Asia/Shanghai')::date=:day)
-          AND (:keyword='' OR strpos(lower(application_no),lower(:keyword))>0
-                           OR strpos(lower(creator_name),lower(:keyword))>0)
-    ), page AS (SELECT * FROM filtered ORDER BY paid_at DESC,id DESC LIMIT 20 OFFSET :offset)
+          AND (:keyword='' OR """ + PAID_KEYWORD_MATCH + """)
+    ), page AS (SELECT * FROM filtered ORDER BY paid_at DESC,id DESC LIMIT :size OFFSET :offset)
     SELECT totals.total,p.id,p.application_no AS "applicationNo",p.creator_name AS "creatorName",
-           r.id AS "requestId", EXISTS (SELECT 1 FROM finance_request_file f WHERE f.request_id=r.id AND f.purpose='receipt') AS "hasReceipt",u.nickname AS applicant,p.method,p.amount::text AS amount,p.paid_at AS "paidAt"
+           r.id AS "requestId", EXISTS (SELECT 1 FROM finance_request_file f WHERE f.request_id=r.id AND f.purpose='receipt') AS "hasReceipt",u.nickname AS applicant,
+           p.project_id AS "projectId",p.currency,p.method,p.amount::text AS amount,p.paid_at AS "paidAt"
     FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page p ON true
     LEFT JOIN finance_request r ON r.application_no=p.application_no
     LEFT JOIN iam_user u ON u.id=p.applicant_id ORDER BY p.paid_at DESC,p.id DESC

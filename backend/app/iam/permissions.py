@@ -1,6 +1,8 @@
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+
+from .sessions import authenticate
 
 
 AUDIT_QUERY = "system:operate-log:query"
@@ -60,3 +62,20 @@ def permission_info(db: Session, user):
                      "nickname": user.nickname, "deptId": user.dept_id},
             "roles": codes, "permissions": sorted(permissions), "menus": menu_tree(None),
             "isSuperAdmin": "super_admin" in codes, "mustChangePassword": False}
+
+
+def has_permission(info, permission: str) -> bool:
+    return info["isSuperAdmin"] or permission in info["permissions"]
+
+
+def authorized_employee(request: Request, db: Session, permission: str):
+    user = authenticate(db, request.headers.get("authorization", ""))
+    info = permission_info(db, user)
+    if not has_permission(info, permission):
+        raise HTTPException(403, "无权执行此操作")
+    return user, info
+
+
+def employee_access(request: Request, db: Session, permission: str):
+    user, _ = authorized_employee(request, db, permission)
+    return user

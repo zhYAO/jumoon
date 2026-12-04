@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.payment_excel import router as excel_router
+from app.payment_forms import validation_message as payment_validation_message
 from app.payment_requests import router as requests_router
 from app.projects import router as projects_router
 from app.finance import router as finance_router
@@ -56,4 +57,10 @@ async def http_error(request, error):
 
 @app.exception_handler(RequestValidationError)
 async def invalid_form(request, error):
-    return JSONResponse({"code": 422, "msg": "请检查表单字段", "data": None}, status_code=422)
+    msg = "请检查表单字段"
+    route = request.scope.get("route")
+    if getattr(route, "path", None) in (
+        f"{requests_router.prefix}/create", f"{requests_router.prefix}/{{rid:int}}/action",
+    ):
+        msg = payment_validation_message(error.errors()) or msg
+    return JSONResponse({"code": 422, "msg": msg, "data": None}, status_code=422)

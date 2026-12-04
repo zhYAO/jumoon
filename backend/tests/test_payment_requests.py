@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from base64 import b64encode
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -6,6 +7,39 @@ from sqlalchemy import text
 from test_finance_and_reset import PAID, SUMMARY, account, auth, role
 
 PATH = "/admin-api/finance/requests"
+
+
+def test_payment_form_errors_identify_the_invalid_field(employee):
+    client, db, uid, _ = employee
+    _, manager_login = account(db, "manager")
+    project = db.scalar(text("INSERT INTO finance_project(name,owner_id) VALUES ('凭证校验',:id) RETURNING id"), {"id":uid})
+    headers = auth(client, manager_login)
+    payment = dict(projectId=project, creatorName="收款人", amount="18.25", currency="USD",
+                   method="Wise", payeeInfo="合成收款资料", requestId=str(uuid4()))
+    invalid_png = {"name":"receipt.png", "content":b64encode(b"text fixture").decode()}
+    format_error = "文件内容须与扩展名一致，并使用 PNG、JPG 或 PDF"
+
+    def assert_field_error(response, message):
+        assert response.status_code == 422
+        assert response.json() == {"code":422, "msg":message, "data":None}
+
+    rejected = client.post(PATH+"/create", headers=headers, json={**payment,"attachment":invalid_png})
+    assert_field_error(rejected, "达人合作截图：" + format_error)
+    created = client.post(PATH+"/create", headers=headers, json=payment)
+    assert created.status_code == 200, created.text
+    item = f"{PATH}/{created.json()['data']}"
+    approved = {"action":"approve", "version":1, "requestId":str(uuid4())}
+    assert client.put(item+"/action", headers=headers, json=approved).status_code == 200
+    paid_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    settlement = {"action":"pay", "version":2, "requestId":str(uuid4())}
+    for fields, message in (
+        ({"paidAt":paid_at.isoformat(), "receipt":invalid_png}, "付款凭证：" + format_error),
+        ({"paidAt":(paid_at + timedelta(days=1)).isoformat()}, "付款完成时间：不能晚于当前时间"),
+        ({}, "付款完成时间：请选择日期和时间"),
+    ):
+        response = client.put(item+"/action", headers=headers, json={**settlement,**fields})
+        assert_field_error(response, message)
+    assert client.get(item, headers=headers).json()["data"]["state"] == "approved"
 
 
 def test_payment_lifecycle_shared_review_revisions_and_settlement(employee):
@@ -20,7 +54,7 @@ def test_payment_lifecycle_shared_review_revisions_and_settlement(employee):
     second = auth(client,second_login)
     outsider = auth(client,outsider_login)
     bd = auth(client,login)
-    body = dict(projectId=project,creatorName="收款人",amount="18.25",currency="USD",method="Wise",payeeInfo="first")
+    body = dict(projectId=project,creatorName="收款人",amount="18.25",currency="USD",method="Wise",payeeInfo="验收账号 TEST-001\n验收银行")
     payload = dict(**body,requestId=str(uuid4()))
     assert client.post(PATH+"/create",headers=bd,json=payload).status_code == 403
     assert client.post(PATH+"/create",headers=operator,json={**payload,"amount":"-1"}).status_code == 422
@@ -30,6 +64,7 @@ def test_payment_lifecycle_shared_review_revisions_and_settlement(employee):
     assert client.post(PATH+"/create",headers=operator,json=payload).json()["data"] == rid
     item = PATH + "/" + str(rid)
     assert client.get(item,headers=outsider).status_code == 404
+    assert client.get(item,headers=operator).json()["data"]["payeeInfo"] == body["payeeInfo"]
     assert client.get(PATH+"/page?view=queue",headers=outsider).status_code == 403
     for headers in (finance,second):
         assert client.get(PATH+"/page?view=queue",headers=headers).json()["data"]["total"] == 1
@@ -73,7 +108,10 @@ def test_payment_lifecycle_shared_review_revisions_and_settlement(employee):
     assert client.get(item+"/file/receipt",headers=operator).json()["data"]["content"] == payment["receipt"]["content"]
     assert client.get(SUMMARY,headers=operator).json()["data"]["total"] == "21.22"
     detail = client.get(item,headers=operator).json()["data"]
-    assert detail["state"] == "paid" and detail["paidAt"] and detail["payeeInfo"] is None
+    assert detail["state"] == "paid" and detail["paidAt"] and detail["payeeInfo"] == body["payeeInfo"]
+    assert client.get(item,headers=outsider).status_code == 404
+    assert "payeeInfo" not in page["list"][0]
+    assert all("payeeInfo" not in h["snapshot"] for h in detail["history"] if h["snapshot"])
     assert [h["snapshot"]["amount"] for h in detail["history"] if h["snapshot"]] == ["18.25","20.25","21.22"]
     assert db.scalar(text("SELECT recorded_by FROM finance_paid_payment WHERE application_no=:n"),{"n":detail["applicationNo"]}) == operator_id
     assert db.scalars(text("SELECT actor_id FROM finance_request_event WHERE request_id=:id ORDER BY id DESC LIMIT 2"),{"id":rid}).all() == [operator_id,operator_id]

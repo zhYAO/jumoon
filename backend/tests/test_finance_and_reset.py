@@ -54,6 +54,75 @@ def test_finance_project_currency_and_record_visibility(employee):
     assert client.get(PAID, headers=headers, params={**query,"keyword":"无此记录"}).json()["data"]["total"] == 0
 
 
+def test_finance_overview_keeps_currencies_and_visible_records_separate(employee):
+    client, db, uid, credentials = employee
+    role(db, uid, "finance")
+    headers = auth(client, credentials)
+    other, _ = account(db, "operator")
+
+    def project(name):
+        return db.scalar(text("INSERT INTO finance_project(name,owner_id) VALUES (:name,:uid) RETURNING id"),
+                         {"name": name, "uid": other})
+
+    first = project("项目一")
+    second = project("项目二")
+    empty = project("空项目")
+    fixtures = [
+        ("OVERVIEW-1", first, uid, "USD", "0.10", "Bank", "2026-10-31T15:59:59Z"),
+        ("OVERVIEW-2", second, uid, "USD", "0.20", "Wise", "2026-10-31T16:00:00Z"),
+        ("OVERVIEW-3", second, uid, "JPY", "90071992547409.93", "Bank", "2026-10-31T16:00:00Z"),
+        ("OVERVIEW-4", first, other, "CNY", "50.00", "Bank", "2026-10-31T16:00:00Z"),
+    ]
+    db.execute(text("""INSERT INTO finance_paid_payment(application_no,project_id,creator_name,
+        applicant_id,recorded_by,currency,amount,method,paid_at)
+        VALUES (:number,:project,'验收收款人',:person,:person,:currency,:amount,:method,:paid_at)"""),
+        [dict(zip(("number", "project", "person", "currency", "amount", "method", "paid_at"), row))
+         for row in fixtures])
+
+    def read(path, **params):
+        response = client.get(path, headers=headers, params=params)
+        assert response.status_code == 200, response.text
+        return response.json()["data"]
+
+    query = {"projectId": "all", "currency": "all"}
+    overview = read(SUMMARY, **query)
+    assert (overview["projectId"], overview["currency"], overview["currencies"]) == ("all", "all", ["JPY", "USD"])
+    assert (overview["total"], overview["count"], overview["months"], overview["methods"]) == ("0.00", 3, [], [])
+    jpy, usd = overview["byCurrency"]
+    assert jpy == {
+        "currency": "JPY", "total": "90071992547409.93", "count": 1,
+        "months": [{"name": "2026-11", "amount": "90071992547409.93"}],
+        "methods": [{"name": "Bank", "amount": "90071992547409.93"}],
+    }
+    assert usd == {
+        "currency": "USD", "total": "0.30", "count": 2,
+        "months": [{"name": "2026-10", "amount": "0.10"}, {"name": "2026-11", "amount": "0.20"}],
+        "methods": [{"name": "Bank", "amount": "0.10"}, {"name": "Wise", "amount": "0.20"}],
+    }
+    assert read(SUMMARY, projectId="all", currency="USD")["total"] == "0.30"
+    assert read(SUMMARY, projectId=first, currency="all")["byCurrency"] == [
+        {**usd, "total": "0.10", "count": 1, "months": usd["months"][:1], "methods": usd["methods"][:1]}
+    ]
+    assert read(SUMMARY, projectId=empty, currency="all")["byCurrency"] == []
+
+    page = read(PAID, **query)
+    assert (page["total"], page["methods"]) == (3, ["Bank", "Wise"])
+    assert [(r["applicationNo"], r["projectId"], r["currency"], r["amount"]) for r in page["list"]] == [
+        ("OVERVIEW-3", second, "JPY", "90071992547409.93"), ("OVERVIEW-2", second, "USD", "0.20"),
+        ("OVERVIEW-1", first, "USD", "0.10"),
+    ]
+    assert read(PAID, **query, paidOn="2026-11-01", method="Wise", keyword="overview")["total"] == 1
+    assert read(PAID, **query, keyword="OVERVIEW-1 验收收款人")["total"] == 0
+    assert read(PAID, **query, pageNo=2)["list"] == []
+    for invalid in ({"projectId": 0}, {"projectId": "anything"}, {"currency": "usd"}):
+        assert client.get(SUMMARY, headers=headers, params=invalid).status_code == 422
+    assert client.get(SUMMARY, headers=headers, params={**query, "currency": "CNY"}).status_code == 404
+
+    role(db, uid, "manager")
+    assert read(SUMMARY, **query)["currencies"] == ["CNY", "JPY", "USD"]
+    assert read(PAID, **query)["total"] == 4
+
+
 def test_protected_password_reset_revokes_sessions(employee):
     client, db, uid, credentials = employee
     target, login = account(db, "bd")

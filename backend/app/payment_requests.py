@@ -8,10 +8,10 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import database
-from app.finance import SCOPE
+from app.finance import PAYMENT_PAGE_SIZE, SCOPE
 from app.iam.auth import same_origin
+from app.iam.permissions import authorized_employee, employee_access, has_permission
 from app.iam.scope import visible_employees
-from app.iam.users import authorized_employee, employee_access
 from app.payment_forms import Action, FileData, NewPayment, PaymentFields, digest
 
 router = APIRouter(prefix="/admin-api/finance/requests")
@@ -31,20 +31,16 @@ VISIBLE = """(r.applicant_id=:uid OR
         OR EXISTS (SELECT 1 FROM finance_request_event e WHERE e.actor_id=:uid AND e.request_id=r.id))))"""
 
 
-def can(info, permission):
-    return info["isSuperAdmin"] or permission in info["permissions"]
-
-
-def reading(request, db):
+def reading_params(request, db):
     user,info = authorized_employee(request, db, "finance:paid:query")
-    return user, {"uid":user.id,"review":can(info,REVIEW)}
+    return {"uid":user.id,"review":has_permission(info,REVIEW)}
 
 
 @router.get("/page")
 def page(request: Request, view: Literal["mine","queue","all"]="mine", projectId: Annotated[int|None,Query(gt=0)]=None,
          keyword: Annotated[str,Query(max_length=160)]="", state: str="", method: str="", currency: str="",
          pageNo: Annotated[int,Query(ge=1,le=10000000)]=1, db: Session=Depends(database)):
-    _,params = reading(request,db)
+    params = reading_params(request,db)
     if view=="queue" and not params["review"]:
         raise HTTPException(403,"无权查看财务待办")
     conditions=[VISIBLE]
@@ -62,9 +58,9 @@ def page(request: Request, view: Literal["mine","queue","all"]="mine", projectId
     if keyword.strip():
         conditions.append("strpos(lower(concat_ws(' ',r.application_no,r.creator_name,u.nickname)),lower(:q))>0")
         params["q"]=keyword.strip()
-    params["offset"]=(pageNo-1)*20
+    params.update(size=PAYMENT_PAGE_SIZE, offset=(pageNo-1)*PAYMENT_PAGE_SIZE)
     rows=db.execute(text(SCOPE+", filtered AS (SELECT "+COLUMNS+SOURCE+" WHERE "+" AND ".join(conditions)+"""),
-        page AS (SELECT * FROM filtered ORDER BY id DESC LIMIT 20 OFFSET :offset)
+        page AS (SELECT * FROM filtered ORDER BY id DESC LIMIT :size OFFSET :offset)
         SELECT totals.total,page.* FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page ON true
         ORDER BY page.id DESC"""),params).mappings().all()
     projects=db.execute(text("SELECT id,name FROM finance_project ORDER BY name,id")).mappings().all()
@@ -84,12 +80,10 @@ def visible_record(db, params, rid):
 
 @router.get("/{rid:int}")
 def detail(rid:int,request:Request,db:Session=Depends(database)):
-    actor,params=reading(request,db)
+    params=reading_params(request,db)
     row=dict(visible_record(db,params,rid))
-    sensitive=row.pop("payee_info")
-    editable=row["state"] in ("returned","withdrawn") and row["applicantId"]==actor.id
-    row["payeeInfo"]=sensitive if editable or (params["review"] and row["state"] in ("pending","approved")) else None
-    row["hasPayeeInfo"]=bool(sensitive)
+    row["payeeInfo"]=row.pop("payee_info")
+    row["hasPayeeInfo"]=bool(row["payeeInfo"])
     row["history"]=db.execute(text("""SELECT e.action,e.note,e.snapshot,e.created_at AS "createdAt",u.nickname AS actor
         FROM finance_request_event e JOIN iam_user u ON u.id=e.actor_id WHERE e.request_id=:id ORDER BY e.id"""),{"id":rid}).mappings().all()
     row["files"]=db.execute(text("SELECT purpose,filename AS name FROM finance_request_file WHERE request_id=:id ORDER BY purpose"),{"id":rid}).mappings().all()
@@ -98,7 +92,7 @@ def detail(rid:int,request:Request,db:Session=Depends(database)):
 
 @router.get("/{rid:int}/file/{purpose}")
 def download(rid:int,purpose:Literal["receipt","cooperation"],request:Request,db:Session=Depends(database)):
-    _,params=reading(request,db)
+    params=reading_params(request,db)
     visible_record(db,params,rid)
     f=db.execute(text("SELECT filename,media_type,content FROM finance_request_file WHERE request_id=:id AND purpose=:purpose"),{"id":rid,"purpose":purpose}).one_or_none()
     if not f:

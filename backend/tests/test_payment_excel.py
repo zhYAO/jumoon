@@ -37,8 +37,9 @@ def test_mixed_workbook_preview_commit_repeat_and_scoped_export(employee):
     repeat=client.post(PATH+"confirm",headers=actor,json={**payload,"rows":[2,3]})
     assert [r["outcome"] for r in repeat.json()["data"]]==["skip"]*4+["error"]*2
     assert client.get(PAID,headers=actor).json()["data"]["total"]==1
-    def exported(headers, method=""):
-        data=client.get(PATH+"export",headers=headers,params={"view":"paid","currency":"USD","method":method}).json()["data"]
+    def exported(headers, method="", keyword=""):
+        data=client.get(PATH+"export",headers=headers,
+                        params={"view":"paid","currency":"USD","method":method,"keyword":keyword}).json()["data"]
         with BytesIO(base64.b64decode(data["content"])) as stream:
             book=load_workbook(stream)
             values=list(book.active.values)
@@ -53,7 +54,56 @@ def test_mixed_workbook_preview_commit_repeat_and_scoped_export(employee):
     assert len(exported(actor, "Wise,Bank")) == 2
     assert len(exported(actor, "Wise,PayPal")) == 1
     assert len(exported(outsider))==1
+    for keyword, expected_count in [("IMPORT-2 =Bank",0),("import-2",1),("=bank",1)]:
+        result=client.get(PAID,headers=actor,params={"currency":"USD","keyword":keyword}).json()["data"]
+        assert result["total"] == len(exported(actor,keyword=keyword))-1 == expected_count
+    rejected=client.get(PATH+"export",headers=actor,params={"view":"paid","keyword":"a"*129})
+    assert rejected.status_code == 422 and rejected.json()["msg"] == "搜索关键词最多 128 个字符"
     assert client.post(PATH+"preview",headers=actor,json={"name":"bad.xlsx","content":"invalid"}).status_code==422
+
+
+def test_paid_overview_export_filters_projects_and_currencies_within_scope(employee):
+    client, db, uid, finance_login = employee
+    role(db,uid,"finance")
+    _, first_login=account(db,"operator")
+    _, second_login=account(db,"operator")
+    _, unrelated_login=account(db,"finance")
+    finance=auth(client,finance_login)
+    first=auth(client,first_login)
+    unrelated=auth(client,unrelated_login)
+    first_project=db.scalar(text("INSERT INTO finance_project(name,owner_id) VALUES ('秋季',:uid) RETURNING id"),{"uid":uid})
+    db.execute(text("INSERT INTO finance_project(name,owner_id) VALUES ('冬季',:uid)"),{"uid":uid})
+    paid=dict(number="AUTUMN-JPY",project="秋季",applicant=first_login["email"],creatorName="验收收款人",
+              amount="90071992547409.93",currency="JPY",method="Bank",state="已付款",paidAt="2026-01-01 10:00:00")
+    second={**paid,"number":"WINTER-EUR","project":"冬季","applicant":second_login["email"],"currency":"EUR","amount":"12.34"}
+    pending={**paid,"number":"AUTUMN-GBP","currency":"GBP","state":"待审核","payeeInfo":"合成收款资料"}
+    file=workbook("总览验收",[paid,second,pending])
+    confirmed=client.post(PATH+"confirm",headers=finance,
+                          json={"name":file["name"],"content":file["content"],"rows":[2,3,4]})
+    assert confirmed.status_code == 200
+    assert [r["outcome"] for r in confirmed.json()["data"]] == ["paid","paid","pending"]
+
+    def exported(headers, project="all", currency="all"):
+        response=client.get(PATH+"export",headers=headers,
+                            params={"view":"paid","projectId":project,"currency":currency})
+        assert response.status_code == 200
+        with BytesIO(base64.b64decode(response.json()["data"]["content"])) as stream:
+            book=load_workbook(stream)
+            rows=list(book.active.values)[1:]
+            book.close()
+        return {row[0]:(row[5],row[4]) for row in rows}
+
+    expected={"AUTUMN-JPY":("JPY","90071992547409.93"),"WINTER-EUR":("EUR",12.34)}
+    assert exported(finance)==expected
+    assert exported(finance,project=first_project)=={"AUTUMN-JPY":expected["AUTUMN-JPY"]}
+    assert exported(finance,currency="EUR")=={"WINTER-EUR":expected["WINTER-EUR"]}
+    assert exported(first)=={"AUTUMN-JPY":expected["AUTUMN-JPY"]}
+    assert exported(unrelated)=={}
+    for invalid_project in ("0", "-1"):
+        response = client.get(PATH + "export", headers=finance,
+                              params={"view": "paid", "projectId": invalid_project})
+        assert response.status_code == 422
+        assert response.json()["data"] is None
 
 
 def test_workbook_preserves_large_amount_and_reads_previous_sheet_name():

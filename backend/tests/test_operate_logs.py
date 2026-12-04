@@ -1,10 +1,16 @@
+from datetime import timedelta
+from uuid import uuid4
+
 from sqlalchemy import text
 import pytest
 
+from app.payment_workbook import workbook
 from test_finance_and_reset import AUTH, account, auth, role
 
 LOG = "/admin-api/system/operate-log"
 UPDATE = "/admin-api/system/user/update"
+REQUESTS = "/admin-api/finance/requests"
+IMPORT_CONFIRM = "/admin-api/finance/excel/confirm"
 
 
 @pytest.mark.parametrize("code", ["manager", "super_admin"])
@@ -76,3 +82,116 @@ def test_nickname_history_with_renamed_or_missing_actor(employee):
     assert [r["userNickname"] for r in rows if r["userEmail"] == login["email"]] == ["晚班管理员", "早班管理员"]
     missing = next(r for r in rows if r["userEmail"] == "员工 #999999999")
     assert missing["userNickname"] is None and not missing["nicknameFromProfile"]
+
+
+def test_payment_lifecycle_appears_in_operation_log_without_private_payloads(employee):
+    client, db, uid, login = employee
+    role(db, uid, "manager")
+    manager = auth(client, login)
+    _, operator_login = account(db, "operator")
+    _, finance_login = account(db, "finance")
+    operator = auth(client, operator_login)
+    finance = auth(client, finance_login)
+    name = "付款审计验收项目"
+    project = db.scalar(text("INSERT INTO finance_project(name,owner_id) VALUES (:name,:id) RETURNING id"),
+                        {"name": name, "id": uid})
+    payment = {"projectId": project, "creatorName": "验收收款人", "amount": "12.30", "currency": "USD",
+               "method": "Bank", "payeeInfo": "PRIVATE-ACCOUNT-AUDIT", "remark": "PRIVATE-SNAPSHOT-AUDIT"}
+    creation = {**payment, "requestId": str(uuid4())}
+    response = client.post(REQUESTS + "/create", headers=operator, json=creation)
+    assert response.status_code == 200, response.text
+    request_id = response.json()["data"]
+    assert client.post(REQUESTS + "/create", headers=operator, json=creation).json()["data"] == request_id
+    path = f"{REQUESTS}/{request_id}"
+    number = client.get(path, headers=operator).json()["data"]["applicationNo"]
+
+    def action(headers, action_name, version, **fields):
+        payload = {"requestId": str(uuid4()), "action": action_name, "version": version, **fields}
+        return client.put(path + "/action", headers=headers, json=payload)
+
+    assert action(finance, "return", 1, reason="PRIVATE-RETURN-AUDIT").status_code == 200
+    assert action(operator, "resubmit", 2, payment=payment).status_code == 200
+    assert action(finance, "approve", 3).status_code == 200
+    assert action(finance, "approve", 3).status_code == 409
+    paid_at = db.scalar(text("SELECT now()")) - timedelta(minutes=1)
+    receipt = {"name": "PRIVATE-RECEIPT-AUDIT.pdf", "content": "JVBERi0xLjQK"}
+    assert action(finance, "pay", 4, paidAt=paid_at.isoformat(), receipt=receipt).status_code == 200
+
+    def page(**params):
+        response = client.get(LOG + "/page", headers=manager, params=params)
+        assert response.status_code == 200, response.text
+        return response.json()["data"]
+
+    expected_actions = ["登记付款", "通过审核", "修改并重提", "退回补充", "提交付款申请"]
+    history = page(module="payment")
+    assert history["total"] == 5
+    assert [row["actionName"] for row in history["list"]] == expected_actions
+    assert all((row["moduleCode"], row["module"], row["resultCode"], row["target"]) ==
+               ("payment", "付款管理", 0, number) for row in history["list"])
+    assert page(module="payment", userEmail=finance_login["email"])["total"] == 3
+    assert page(module="payment", actionName="批准")["total"] == 0
+    assert page(module="payment", actionName="审核")["total"] == 1
+    assert page(module="payment", success=False)["total"] == 0
+    assert page(module="payment", pageNo=2, pageSize=2)["list"] == history["list"][2:4]
+
+    log_id = history["list"][0]["id"]
+    target = db.scalar(text("SELECT applicant_id FROM finance_request WHERE id=:id"), {"id": request_id})
+    db.execute(text("""
+        INSERT INTO iam_operation_log(id,actor_id,target_id,action) VALUES (:id,:actor,:target,'system:user:update')
+    """), {"id": log_id, "actor": uid, "target": target})
+    assert page(includePayment=True)["total"] == 6
+    assert page()["total"] == 1
+    for module in ("system", "user"):
+        assert page(module=module, includePayment=True)["total"] == 1
+    legacy = client.get(LOG + "/get", headers=manager, params={"id": log_id}).json()["data"]
+    assert (legacy["moduleCode"], legacy["target"]) == ("user", operator_login["email"])
+
+    secrets = ["PRIVATE-ACCOUNT-AUDIT", "PRIVATE-SNAPSHOT-AUDIT", "PRIVATE-RETURN-AUDIT", receipt["name"], receipt["content"]]
+    for row in history["list"]:
+        response = client.get(LOG + "/get", headers=manager, params={"id": row["id"], "module": "payment"})
+        assert response.status_code == 200, response.text
+        assert not any(secret in response.text for secret in secrets)
+        detail = response.json()["data"]
+        assert detail["actionName"] == row["actionName"]
+        assert detail["projectName"] == name and detail["target"] == number
+        assert detail["userNickname"] == "验收" and detail["nicknameFromProfile"] and detail["userIp"] is None
+    assert client.get(LOG + "/page", headers=finance, params={"module": "payment"}).status_code == 403
+    assert client.get(LOG + "/get", headers=finance, params={"id": log_id, "module": "payment"}).status_code == 403
+
+
+def test_imported_payment_event_remains_available_in_historical_audit_queries(employee):
+    client, db, uid, login = employee
+    role(db, uid, "super_admin")
+    admin = auth(client, login)
+    _, finance_login = account(db, "finance")
+    finance = auth(client, finance_login)
+    project = "导入审计验收项目"
+    db.execute(text("INSERT INTO finance_project(name,owner_id) VALUES (:name,:id)"), {"name": project, "id": uid})
+    record = {"number": "AUDIT-IMPORT-1", "project": project, "applicant": login["email"],
+              "creatorName": "验收收款人", "amount": "19.20", "currency": "USD", "method": "Wise",
+              "state": "待审核", "payeeInfo": "PRIVATE-IMPORT-ACCOUNT"}
+    file = workbook("PRIVATE-IMPORT-FILENAME", [record])
+    payload = {"name": file["name"], "content": file["content"], "rows": [2]}
+    for expected in ("pending", "skip"):
+        confirmation = client.post(IMPORT_CONFIRM, headers=finance, json=payload)
+        assert confirmation.status_code == 200, confirmation.text
+        assert confirmation.json()["data"][0]["outcome"] == expected
+
+    criteria = {"module": "payment", "userEmail": finance_login["email"], "actionName": "导入", "success": True}
+    current = client.get(LOG + "/page", headers=admin, params=criteria).json()["data"]
+    assert current["total"] == 1
+    row = current["list"][0]
+    assert (row["userEmail"], row["target"], row["actionName"]) == (
+        finance_login["email"], record["number"], "导入付款明细表")
+    earlier = db.scalar(text("SELECT now()")) - timedelta(days=8)
+    db.execute(text("UPDATE finance_request_event SET created_at=:created WHERE id=:id"),
+               {"created": earlier, "id": row["id"]})
+    assert client.get(LOG + "/page", headers=admin, params=criteria).json()["data"]["total"] == 0
+    date_range = {"beginTime": (earlier - timedelta(hours=1)).isoformat(),
+                  "endTime": (earlier + timedelta(hours=1)).isoformat()}
+    older = client.get(LOG + "/page", headers=admin, params={**criteria, **date_range}).json()["data"]
+    assert older["total"] == 1 and older["list"][0]["id"] == row["id"]
+    detail = client.get(LOG + "/get", headers=admin, params={"id": row["id"], "module": "payment"})
+    assert detail.status_code == 200
+    assert detail.json()["data"]["projectName"] == project
+    assert record["payeeInfo"] not in detail.text and file["name"] not in detail.text

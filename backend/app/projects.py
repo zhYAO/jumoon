@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.db import database
 from app.iam.auth import same_origin
 from app.iam.scope import visible_employees
-from app.iam.users import employee_access
+from app.iam.permissions import employee_access
 
 router = APIRouter(prefix="/admin-api/project")
 VISIBLE_PROJECTS = visible_employees(include_self=True) + """, projects AS (

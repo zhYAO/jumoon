@@ -1,6 +1,6 @@
 """Read and write payment workbooks using the same grants and ledger as the UI."""
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -9,17 +9,16 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import database
-from app.finance import SCOPE
+from app.finance import PAID_KEYWORD_MATCH, PAID_KEYWORD_MAX_LENGTH, PROJECT, SCOPE
 from app.iam.auth import same_origin
-from app.iam.users import authorized_employee, employee_access
+from app.iam.permissions import authorized_employee, employee_access, has_permission
 from app.payment_forms import PaymentFields
-from app.payment_requests import REVIEW, SOURCE, VISIBLE, can, new_request, record, settle
-from app.payment_workbook import STATES, WorkbookFile, rows_from_upload, workbook
+from app.payment_requests import REVIEW, SOURCE, VISIBLE, new_request, record, settle
+from app.payment_workbook import SHANGHAI, STATES, WorkbookFile, rows_from_upload, workbook
 
 router = APIRouter(prefix="/admin-api/finance/excel")
 IMPORT = "finance:request:import"
 EXPORT = "finance:request:export"
-SHANGHAI = timezone(timedelta(hours=8))
 
 
 def response(value):
@@ -33,11 +32,11 @@ def template(request:Request,db:Session=Depends(database)):
 
 
 @router.get("/export")
-def export(request:Request,view:Literal["mine","queue","all","paid"],projectId:int|None=None,currency:str="",
+def export(request:Request,view:Literal["mine","queue","all","paid"],projectId:PROJECT=None,currency:str="",
            state:str="",method:str="",keyword:Annotated[str,Query(max_length=160)]="",paidOn:date|None=None,
            db:Session=Depends(database)):
     actor,info=authorized_employee(request,db,EXPORT)
-    review=can(info,REVIEW)
+    review=has_permission(info,REVIEW)
     if view=="queue" and not review:
         raise HTTPException(403,"无权导出财务待办")
     params={"uid":actor.id,"review":review}
@@ -47,11 +46,14 @@ def export(request:Request,view:Literal["mine","queue","all","paid"],projectId:i
     elif view=="queue":
         conditions.append("r.state IN ('approved','pending')")
     elif view=="paid":
+        if len(keyword) > PAID_KEYWORD_MAX_LENGTH:
+            raise HTTPException(422,f"搜索关键词最多 {PAID_KEYWORD_MAX_LENGTH} 个字符")
         conditions.append("r.state='paid'")
     # 单独获运营导出权时，仅导出自己经办的申请或付款。
     if not info["isSuperAdmin"] and not {"finance","manager"}.intersection(info["roles"]):
         conditions.append("(r.applicant_id=:uid OR paid.recorded_by=:uid)")
-    for column,value in [("project_id",projectId),("currency",currency),("state",state)]:
+    for column,value in [("project_id",None if projectId=="all" else projectId),
+                         ("currency","" if currency=="all" else currency),("state",state)]:
         if value:
             conditions.append(f"r.{column}=:{column}")
             params[column]=value
@@ -61,10 +63,11 @@ def export(request:Request,view:Literal["mine","queue","all","paid"],projectId:i
     if paidOn:
         conditions.append("(paid.paid_at AT TIME ZONE 'Asia/Shanghai')::date=:day")
         params["day"]=paidOn
-    if keyword.strip():
-        terms="r.application_no,r.creator_name" if view=="paid" else "r.application_no,r.creator_name,u.nickname"
-        conditions.append(f"strpos(lower(concat_ws(' ',{terms})),lower(:keyword))>0")
-        params["keyword"]=keyword.strip()
+    keyword=keyword.strip()
+    if keyword:
+        conditions.append(PAID_KEYWORD_MATCH if view=="paid" else
+            "strpos(lower(concat_ws(' ',r.application_no,r.creator_name,u.nickname)),lower(:keyword))>0")
+        params["keyword"]=keyword
     sql = """SELECT r.application_no AS number,p.name AS project,u.email AS applicant,r.creator_name AS "creatorName",
         r.amount,r.currency,r.method,r.state,paid.paid_at AS "paidAt",r.payee_info AS "payeeInfo",r.country,
         r.urgent,r.cooperation_month AS month,r.remark""" + SOURCE + """

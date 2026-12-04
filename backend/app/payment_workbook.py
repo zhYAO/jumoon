@@ -20,6 +20,7 @@ COLUMNS = {
 }
 STATES = {"pending":"待审核","paid":"已付款","approved":"待付款","returned":"待补充","withdrawn":"已撤回"}
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+SHANGHAI = timezone(timedelta(hours=8))
 MAX_ROWS = 5000
 SHEET_NAME = "付款明细表"
 
@@ -39,7 +40,7 @@ def workbook(name, rows):
         for key in COLUMNS:
             value = record.get(key)
             if isinstance(value, datetime):
-                value = value.astimezone(timezone(timedelta(hours=8))).replace(tzinfo=None)
+                value = value.astimezone(SHANGHAI).replace(tzinfo=None)
             # Excel 数值单元格只保留 15 位有效数字，大额付款用文本保留到分。
             if isinstance(value, Decimal) and len(value.as_tuple().digits) > 15:
                 value = format(value, "f")
