@@ -17,6 +17,9 @@ def test_project_creation_retry_visibility_and_filter(employee):
     assert client.post(PATH+"/create",headers=headers,json={**body,"name":" "}).status_code == 422
     uid2,login2 = account(db,"pm")
     second = auth(client,login2)
+    duplicate = client.post(PATH+"/create",headers=second,json={"name":"June launch","requestId":str(uuid4())})
+    assert duplicate.status_code == 409
+    assert duplicate.json()["msg"] == "项目名称已存在，请使用其他名称"
     assert client.get(PATH+"/page", headers=second).json()["data"]["total"] == 0
     first = client.get(PATH+"/page",headers=headers,params={"name":"JUNE"}).json()["data"]
     assert first["total"] == 1 and first["list"][0]["name"] == "June launch"

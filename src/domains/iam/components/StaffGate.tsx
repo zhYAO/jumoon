@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { PageLayout } from '@/shared/components/PageLayout';
 import { Navigate, Outlet, useLocation, useModel } from '@umijs/max';
 import { Button, Result, Spin } from 'antd';
 import { useAuth } from '../hooks/useAuth';
@@ -15,25 +16,28 @@ export default function StaffGate({
   notFound?: boolean;
   denied?: boolean;
 }) {
-  const { initialState, loading, refresh } = useModel('@@initialState');
+  const { initialState, loading } = useModel('@@initialState');
   const { pathname } = useLocation();
   const auth = useAuth();
   const content = children ?? <Outlet />;
-  if (loading || !initialState) return <Spin />;
+  if (loading || !initialState) return <PageLayout><Spin /></PageLayout>;
   if (initialState.status === 'failed')
     return (
-      <Result
-        status="warning"
-        title={t('auth.loadFailed')}
-        extra={[
-          <Button key="retry" onClick={refresh}>
-            {t('auth.retry')}
-          </Button>,
-          <Button key="logout" loading={auth.loading} onClick={auth.logout}>
-            {t('layout.logout')}
-          </Button>,
-        ]}
-      />
+      <PageLayout>
+        <Result
+          status="warning"
+          title={t('auth.loadFailed')}
+          extra={[
+            // Umi caches route access by pathname. Reload to match it with the recovered permissions.
+            <Button key="retry" onClick={() => window.location.reload()}>
+              {t('auth.retry')}
+            </Button>,
+            <Button key="logout" loading={auth.loading} onClick={auth.logout}>
+              {t('layout.logout')}
+            </Button>,
+          ]}
+        />
+      </PageLayout>
     );
   if (initialState.status === 'guest' || !getSession())
     return pathname === '/login' ? <>{content}</> : <Navigate replace to="/login" />;
@@ -49,11 +53,13 @@ export default function StaffGate({
   if (pathname === '/' && paths.length) return <Navigate replace to={paths[0]} />;
   if (!denied && (notFound || pathname === '/' || paths.includes(pathname))) return <>{content}</>;
   return (
-    <Result
-      status="403"
-      title="403"
-      subTitle={t('auth.unavailable')}
-      extra={<Button href="/">{t('layout.backHome')}</Button>}
-    />
+    <PageLayout>
+      <Result
+        status="403"
+        title="403"
+        subTitle={t('auth.unavailable')}
+        extra={<Button href="/">{t('layout.backHome')}</Button>}
+      />
+    </PageLayout>
   );
 }

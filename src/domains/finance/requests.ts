@@ -1,4 +1,5 @@
-import { apiRequest } from '@/shared/api/client';
+import { message } from 'antd';
+import { apiRequest, isApiError } from '@/shared/api/client';
 
 export const states = { pending: '待审核', approved: '待付款', returned: '待补充', withdrawn: '已撤回', paid: '已付款' };
 export const methods = ['Bank', 'PayPal', 'Wise', 'Zelle'];
@@ -51,5 +52,10 @@ export function saveFile(file: Attachment & { type: string }) {
 }
 
 export async function downloadPaymentFile(id: number, purpose: PaymentFilePurpose) {
-  saveFile(await requests.file(id, purpose));
+  try {
+    saveFile(await requests.file(id, purpose));
+  } catch (error) {
+    // API failures already display a message or redirect an expired session.
+    if (!isApiError(error)) message.error('附件下载失败，请重试');
+  }
 }

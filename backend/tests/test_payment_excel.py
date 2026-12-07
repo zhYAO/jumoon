@@ -22,7 +22,7 @@ def test_mixed_workbook_preview_commit_repeat_and_scoped_export(employee):
     db.execute(text("INSERT INTO finance_project(name,owner_id) VALUES ('夏季',:id)"),{"id":uid})
     row=dict(number="IMPORT-1",project="夏季",applicant=employee_login["email"],creatorName="=Bank",
              amount="12.27",currency="USD",method="Bank",state="待审核",payeeInfo="完整付款资料")
-    paid={**row,"number":"IMPORT-2","state":"已付款","paidAt":"2026-01-01 10:00:00"}
+    paid={**row,"number":"IMPORT-2","state":"已付款","paidAt":"2026-01-01T02:00:00Z"}
     records=[row,paid,row,paid,{**paid,"number":"MISSING-TIME","paidAt":""},{**row,"number":"MISSING-PROJECT","project":"无"}]
     file=workbook("验收",records)
     payload={"name":file["name"],"content":file["content"]}
@@ -31,6 +31,7 @@ def test_mixed_workbook_preview_commit_repeat_and_scoped_export(employee):
     assert preview.status_code==200,preview.text
     rows=preview.json()["data"]
     assert [r["outcome"] for r in rows]==["pending","paid","skip","skip","error","error"]
+    assert rows[1]["paidAt"] == rows[3]["paidAt"] == "2026-01-01 10:00:00"
     assert client.get(PAID,headers=actor).json()["data"]["total"]==0
     confirmed=client.post(PATH+"confirm",headers=actor,json={**payload,"rows":[2,3]})
     assert confirmed.json()["data"]==rows

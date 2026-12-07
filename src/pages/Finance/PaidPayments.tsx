@@ -1,7 +1,9 @@
 import { useAccess } from '@umijs/max';
 import { lazy, Suspense, useState } from 'react';
-import { Button, DatePicker, Select } from 'antd';
+import { Button, Select } from 'antd';
 import dayjs from 'dayjs';
+import { BeijingDatePicker } from '@/shared/components/BeijingDatePicker';
+import { formatBeijingTime } from '@/shared/utils/beijingTime';
 import { financeQueries, paidKeywordMaxLength, type Payment } from '@/domains/finance/queries';
 import { ProjectFilters, useFinanceQuery } from './FinanceQuery';
 import PaymentResults from './PaymentResults';
@@ -9,9 +11,6 @@ import PaymentSearch from './PaymentSearch';
 import styles from './index.less';
 
 const PaymentExcelDialog = lazy(() => import('./PaymentExcelDialog'));
-const paidTime = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-});
 export default function PaidPayments({ open }: { open: (id: number) => void }) {
   const access = useAccess();
   const [exporting,setExporting] = useState(false);
@@ -25,7 +24,7 @@ export default function PaidPayments({ open }: { open: (id: number) => void }) {
       <label>付款方式<Select aria-label="付款方式" placeholder="全部方式" disabled={!filterData} allowClear
         value={params.get('method') || undefined} options={filterData?.methods.map(value => ({ value }))}
         onChange={value => change({ method: value ?? null })} /></label>
-      <label>完成时间<DatePicker aria-label="完成时间" value={params.get('paidOn') ? dayjs(params.get('paidOn')) : null}
+      <label>完成时间<BeijingDatePicker aria-label="完成时间" value={params.get('paidOn') ? dayjs.utc(params.get('paidOn')) : null}
         onChange={value => change({ paidOn: value?.format('YYYY-MM-DD') ?? null })} /></label>
       <PaymentSearch name="搜索付款记录" placeholder="申请编号 / 达人" value={params.get('keyword') || ''}
         maxLength={paidKeywordMaxLength} apply={keyword => change({ keyword })} />
@@ -40,7 +39,7 @@ export default function PaidPayments({ open }: { open: (id: number) => void }) {
         { title: '申请编号', dataIndex: 'applicationNo' }, { title: '项目名称', render: (_, row) => projects.get(row.projectId) },
         { title: '达人', dataIndex: 'creatorName' }, { title: '发起人', dataIndex: 'applicant' },
         { title: '付款方式', dataIndex: 'method' }, { title: '付款金额', align: 'right', render: (_, row) => `${row.currency} ${row.amount}` },
-        { title: '完成时间', render: (_, row) => paidTime.format(new Date(row.paidAt)) },
+        { title: '完成时间', render: (_, row) => formatBeijingTime(row.paidAt) },
         { title: '付款凭证', render: (_, row) => row.hasReceipt && row.requestId
           ? <Button type="link" size="small" onClick={async () => {
               const { downloadPaymentFile } = await import('@/domains/finance/requests');

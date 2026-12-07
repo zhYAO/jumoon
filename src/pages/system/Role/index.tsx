@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { roleService, type RolePageQuery } from '@/domains/iam/services/roleService';
 import { DATA_SCOPE, DATA_SCOPE_VALUE_ENUM, ROLE_TYPE_VALUE_ENUM, type SysRole } from '@/domains/iam/types';
 import { ListPagination } from '@/shared/components/ListPagination';
-import { PageHeader } from '@/shared/components/PageHeader';
+import { PageLayout } from '@/shared/components/PageLayout';
 import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
 import { listButtonConfig, systemListPageTheme } from '@/shared/theme';
@@ -51,8 +51,7 @@ export default function SystemRolePage() {
   const page = 'data' in result ? result.data : undefined;
   const search = (values: Filters) => setQuery({ ...values, pageNo: 1, pageSize: query.pageSize });
   return <ConfigProvider button={listButtonConfig} theme={systemListPageTheme}>
-    <section className="jumoon-directory">
-      <PageHeader title="角色管理" />
+    <PageLayout className="jumoon-directory" title="角色管理">
       <Form form={form} className="jumoon-directory-filters" onFinish={search}>
         <Form.Item name="name"><Input allowClear aria-label="角色名称" placeholder="角色名称" /></Form.Item>
         <Form.Item name="code"><Input allowClear aria-label="角色编码" placeholder="角色编码" /></Form.Item>
@@ -77,7 +76,7 @@ export default function SystemRolePage() {
           <ListPagination current={query.pageNo} total={page.total} pageSize={query.pageSize}
             onChange={pageNo => setQuery({ ...query, pageNo })} /></>}
       </section>
-    </section>
+    </PageLayout>
     {selected !== undefined && <RoleDetailModal id={selected} onClose={() => setSelected(undefined)} />}
   </ConfigProvider>;
 }

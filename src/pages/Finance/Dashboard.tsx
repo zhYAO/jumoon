@@ -4,7 +4,7 @@ import { history, useAccess } from '@umijs/max';
 import { financeQueries } from '@/domains/finance/queries';
 import { DashboardChart } from '@/domains/finance/charts/DashboardChart';
 import { amountBarChart, paymentMethodPie } from '@/domains/finance/charts/chartOptions';
-import { PageHeader } from '@/shared/components/PageHeader';
+import { PageLayout } from '@/shared/components/PageLayout';
 import { ProjectFilters, useFinanceQuery } from './FinanceQuery';
 import styles from './index.less';
 
@@ -38,8 +38,7 @@ export default function Dashboard() {
     if (data?.currency) params.set('currency', data.currency);
     history.push({ pathname: '/finance/payments', search: params.toString() });
   }
-  return <main className={styles.page}>
-    <PageHeader title="财务看板" />
+  return <PageLayout as="main" className={styles.page} title="财务看板">
     <ProjectFilters catalog={filterData} change={change} />
     {data ? <>
       <section className={`jumoon-card ${styles.total}`}>
@@ -70,5 +69,5 @@ export default function Dashboard() {
       {exporting && <Suspense fallback={null}><ExportDialog mode="export" project={project}
         filters={{ view:'paid',projectId:data.projectId ?? undefined,currency:data.currency ?? undefined }} close={() => setExporting(false)} /></Suspense>}
     </> : feedback}
-  </main>;
+  </PageLayout>;
 }

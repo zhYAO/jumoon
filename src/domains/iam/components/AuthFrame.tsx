@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ConfigProvider } from 'antd';
 import { t } from '@/shared/messages';
 import { PageTitle } from '@/shared/components/PageHeader';
+import { PageLayout } from '@/shared/components/PageLayout';
 import styles from '@/pages/Login/index.less';
 
 type AuthFrameProps = {
@@ -29,7 +30,7 @@ export function AuthFrame({ title, children, passwordChange = false }: AuthFrame
         },
       }}
     >
-      <div className={styles.page}>
+      <PageLayout as="div" className={styles.page}>
         <aside className={styles.brand}>
           <div className={styles.brandMark} aria-hidden="true">
             <i />
@@ -43,7 +44,7 @@ export function AuthFrame({ title, children, passwordChange = false }: AuthFrame
             {children}
           </div>
         </main>
-      </div>
+      </PageLayout>
     </ConfigProvider>
   );
 }

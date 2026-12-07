@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import routes from '../config/routes';
 import { pagePaths, staffMenus } from '@/domains/iam/utils/staffMenus';
 
 const granted = [
@@ -43,4 +44,15 @@ it('仅授权原型工作台或审批的员工没有业务入口', () => {
     { id: 20, parentId: 0, name: '工作台', path: '/home' },
     { id: 21, parentId: 0, name: '审批', path: '/finance/approvals' },
   ])).toEqual([]);
+});
+
+it('历史路径直接重定向到受守卫保护的目标页面', () => {
+  const redirects = routes.filter(route => route.redirect);
+  expect(redirects.some(route => route.path === '/finance')).toBe(true);
+  for (const alias of redirects) {
+    expect(alias.layout, alias.path).toBe(false);
+    const target = routes.find(route => route.path === alias.redirect);
+    expect(target?.component, alias.path).toBeTruthy();
+    expect(target?.layout, alias.path).not.toBe(false);
+  }
 });

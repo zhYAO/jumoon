@@ -99,6 +99,16 @@ def imported_time(raw):
     return stamp
 
 
+def preview_paid_at(fields):
+    raw = fields.get("paidAt")
+    if raw is None or raw == "":
+        return ""
+    try:
+        return imported_time(raw).astimezone(SHANGHAI).strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return value(fields, "paidAt")
+
+
 def validate(fields,project_ids,employees):
     state={"待审核":"pending","已付款":"paid"}.get(value(fields,"state"))
     if not state:
@@ -143,7 +153,7 @@ def process(db,actor,file,selected=None):
     for n,fields,formula in source:
         number=value(fields,"number")
         row={"sheet":sheet,"row":n,"number":number,"applicant":value(fields,"applicant"),
-             "state":value(fields,"state"),"paidAt":value(fields,"paidAt")}
+             "state":value(fields,"state"),"paidAt":preview_paid_at(fields)}
         try:
             if formula:
                 raise ValueError("请将公式或错误单元格替换为实际值")

@@ -10,7 +10,7 @@ export default {
   'system.user.optional': '可选',
   'system.user.addUser': '新增用户',
   'system.user.created': '用户已创建',
-  'system.user.identity': '昵称 / 工作邮箱',
+  'system.user.identity': '工作邮箱 / 昵称',
   'system.user.enabled': '启用',
   'system.user.search': '查询',
   'system.user.reset': '重置',

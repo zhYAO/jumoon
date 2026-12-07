@@ -9,6 +9,7 @@ import { ListPagination } from '@/shared/components/ListPagination';
 import { PageLayout } from '@/shared/components/PageLayout';
 import { Permission } from '@/shared/components/Permission';
 import { UserFormModal } from '@/domains/iam/components/UserFormModal';
+import { useReadQuery } from '@/shared/hooks/useReadQuery';
 import { useAsyncAction } from '@/shared/hooks/useAsyncAction';
 import {
   Alert,
@@ -23,8 +24,8 @@ import {
   Tag,
   type ThemeConfig,
 } from 'antd';
-import dayjs from 'dayjs';
-import { useEffect, useRef, useState } from 'react';
+import { formatBeijingTime } from '@/shared/utils/beijingTime';
+import { useEffect, useState } from 'react';
 import { roleService } from '@/domains/iam/services/roleService';
 import { userService, type UserPageQuery } from '@/domains/iam/services/userService';
 import type { SysUser } from '@/domains/iam/types';
@@ -57,23 +58,15 @@ export default function EmployeeDirectory() {
   const { loading: saving, run } = useAsyncAction();
   const [query, setQuery] = useState<UserPageQuery & { pageNo: number; pageSize: number }>({ pageNo: 1, pageSize: DEFAULT_PAGE_SIZE });
   const [state, setState] = useState<DirectoryState>({ status: 'loading' });
-  const [roles, setRoles] = useState<{ label: string; value: number }[]>([]);
-  const rolesLoaded = useRef(false);
+  const { result: roles, retry: retryRoles } = useReadQuery(roleService.listAllSimple, true);
 
   useEffect(() => {
     // Discard a late response when filters change or the employee leaves the page.
     let active = true;
     setState({ status: 'loading' });
-    Promise.all([
-      userService.page(query, true),
-      rolesLoaded.current ? undefined : roleService.listAllSimple(true),
-    ])
-      .then(([page, options]) => {
+    userService.page(query, true)
+      .then(page => {
         if (!active) return;
-        if (options) {
-          setRoles(options.map(({ id, name }) => ({ label: name, value: id })));
-          rolesLoaded.current = true;
-        }
         const lastPage = Math.max(1, Math.ceil(page.total / query.pageSize));
         if (query.pageNo > lastPage) {
           setQuery({ ...query, pageNo: lastPage });
@@ -131,12 +124,17 @@ export default function EmployeeDirectory() {
               placeholder={label('system.user.nickname')}
             />
           </Form.Item>
-          <Form.Item name="roleId">
+          <Form.Item name="roleId"
+            validateStatus={'error' in roles ? 'error' : undefined}
+            help={'error' in roles ? <span role="alert">{label('system.user.rolesFailed')} <Button type="link" onClick={retryRoles}>{label('auth.retry')}</Button></span> : undefined}
+          >
             <Select
               allowClear
               aria-label={label('system.user.roles')}
               placeholder={label('system.user.roles')}
-              options={roles}
+              loading={roles.loading}
+              disabled={!('data' in roles)}
+              options={'data' in roles ? roles.data.map(role => ({ value: role.id, label: role.name })) : []}
             />
           </Form.Item>
           <Form.Item name="status">
@@ -184,7 +182,7 @@ export default function EmployeeDirectory() {
             </div>
           ) : (
             <>
-              <div className="jumoon-table-scroll">
+              <div className={`jumoon-table-scroll ${styles.employeeTable}`} role="region" aria-label="员工列表" tabIndex={0}>
                 <Table<SysUser>
                   rowKey="id"
                   pagination={false}
@@ -196,7 +194,7 @@ export default function EmployeeDirectory() {
                     {
                       title: label('system.user.identity'),
                       dataIndex: 'email',
-                      render: (email: string, row) => <IdentityCell nickname={row.nickname} email={email} />,
+                      render: (email: string, row) => <IdentityCell nickname={row.nickname} email={email} emailFirst />,
                     },
                     {
                       title: label('system.user.roles'),
@@ -221,7 +219,7 @@ export default function EmployeeDirectory() {
                       title: label('common.createdAt'),
                       dataIndex: 'createdAt',
                       width: '22%',
-                      render: (value) => (value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '—'),
+                      render: (value) => (value ? formatBeijingTime(value) : '—'),
                     },
                     { title: '操作', width: 196, render: (_, row) => {
                       const edit = access.canUserUpdate && row.canEditProfile === true;

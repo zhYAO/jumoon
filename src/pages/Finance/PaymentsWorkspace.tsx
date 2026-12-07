@@ -2,7 +2,7 @@ import { history, useAccess, useLocation } from '@umijs/max';
 import { ConfigProvider, Tabs } from 'antd';
 import { lazy, Suspense, useState } from 'react';
 import type { View } from '@/domains/finance/requests';
-import { PageHeader } from '@/shared/components/PageHeader';
+import { PageLayout } from '@/shared/components/PageLayout';
 import { listButtonConfig, listPageTheme } from '@/shared/theme';
 import PaidPayments from './PaidPayments';
 import RequestList from './RequestList';
@@ -24,11 +24,10 @@ export default function PaymentsWorkspace() {
   const requested = params.get('view') || (params.has('projectId') ? 'paid' : '');
   const view = keys.find(k => k === requested) || keys[0];
   return <ConfigProvider button={listButtonConfig} theme={listPageTheme}>
-    <main className={`${styles.page} ${styles.workspace}`}>
-      <PageHeader title="付款管理" />
+    <PageLayout as="main" className={`${styles.page} ${styles.workspace}`} title="付款管理">
       <Tabs animated={false} activeKey={view} items={keys.map(key => ({ key,label:labels[key] }))}
         onChange={key => history.replace({ pathname:location.pathname,search:'view=' + key })} />
       {view === 'paid' ? <PaidPayments open={setPaidDetail} /> : <RequestList key={view} view={view} />}
       {paidDetail != null && <Suspense fallback={null}><ExistingPayment mode="detail" id={paidDetail} projects={[]} close={() => setPaidDetail(undefined)} saved={() => setPaidDetail(undefined)} /></Suspense>}
-    </main></ConfigProvider>;
+    </PageLayout></ConfigProvider>;
 }

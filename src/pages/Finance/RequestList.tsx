@@ -3,6 +3,7 @@ import { useAccess, useModel } from '@umijs/max';
 import { Alert, Button, Select, Space, Tag } from 'antd';
 import { lazy, Suspense, useState } from 'react';
 import { requests, methods, states, type Filters, type RequestRow, type View } from '@/domains/finance/requests';
+import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
 import type { DialogMode } from './PaymentDialog';
 import PaymentSearch from './PaymentSearch';
@@ -15,6 +16,10 @@ const ExistingPayment = lazy(() => import('./PaymentDialog').then(module => ({ d
 const NewPayment = lazy(() => import('./PaymentDialog').then(module => ({ default:module.NewPayment })));
 type Target = { id: number; mode: Exclude<DialogMode,'create'> };
 
+async function readPage(filters: Filters) {
+  return { filters, page: await requests.page(filters) };
+}
+
 export default function RequestList({ view }: { view: View }) {
   const access = useAccess();
   const { initialState } = useModel('@@initialState');
@@ -23,8 +28,12 @@ export default function RequestList({ view }: { view: View }) {
   const [excel,setExcel] = useState<'import'|'export'>();
   const [creating,setCreating] = useState(false);
   const [target,setTarget] = useState<Target>();
-  const { result,retry } = useReadQuery(requests.page,filters);
-  const data = 'data' in result ? result.data : undefined;
+  const { result,retry } = useReadQuery(readPage,filters);
+  const data = 'data' in result && result.data.filters === filters ? result.data.page : undefined;
+  if (data) {
+    const lastPage = Math.max(1, Math.ceil(data.total / DEFAULT_PAGE_SIZE));
+    if (filters.pageNo > lastPage) setFilters({ ...filters, pageNo: lastPage });
+  }
   const [lastProjects,setLastProjects] = useState(data?.projects);
   if (data && lastProjects !== data.projects) setLastProjects(data.projects);
   const projects = lastProjects || [];
@@ -69,7 +78,7 @@ export default function RequestList({ view }: { view: View }) {
         {access.canExportPayments && <Button onClick={() => setExcel('export')}>导出付款明细表</Button>}
       </Space>}
       label="付款申请列表" className={styles.requestRows}
-      loading={result.loading}
+      loading={result.loading || ('data' in result && !data)}
       error={'error' in result && <Alert type="error" message={result.error} action={<Button onClick={retry}>重试</Button>} />}
       emptyText="暂无符合条件的付款申请"
       rows={data?.list} current={filters.pageNo} total={data?.total} onPageChange={pageNo => filter({ pageNo })}

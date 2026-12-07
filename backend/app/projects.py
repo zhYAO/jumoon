@@ -46,12 +46,18 @@ class ProjectCreate(BaseModel):
 def create(data: ProjectCreate, request: Request, db: Session = Depends(database)):
     actor = employee_access(request, db, "project:create")
     params = {"owner":actor.id,"name":data.name,"key":data.requestId}
-    uid = db.scalar(text("""INSERT INTO finance_project(owner_id,name,creation_key) VALUES (:owner,:name,:key)
-                            ON CONFLICT (owner_id,creation_key) DO NOTHING RETURNING id"""), params)
-    if uid is None:
-        existing = db.execute(text("SELECT id,name FROM finance_project WHERE owner_id=:owner AND creation_key=:key"), params).one()
+    # Serialize the short create transaction so simultaneous submissions cannot both claim a name.
+    db.execute(text("LOCK TABLE finance_project IN SHARE ROW EXCLUSIVE MODE"))
+    existing = db.execute(text("SELECT id,name FROM finance_project WHERE owner_id=:owner AND creation_key=:key"),
+                          params).one_or_none()
+    if existing is not None:
         if existing.name != data.name:
             raise HTTPException(409, "该次创建已保存为其他项目名称，请刷新列表核对")
         uid = existing.id
+    else:
+        if db.scalar(text("SELECT EXISTS (SELECT 1 FROM finance_project WHERE btrim(name)=:name)"), params):
+            raise HTTPException(409, "项目名称已存在，请使用其他名称")
+        uid = db.scalar(text("""INSERT INTO finance_project(owner_id,name,creation_key)
+                                VALUES (:owner,:name,:key) RETURNING id"""), params)
     db.commit()
     return {"code":0,"data":uid,"msg":""}

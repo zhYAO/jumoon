@@ -13,9 +13,16 @@
 
 ## 本地运行
 
-1. 根据[后端说明](backend/README.md)配置 Python、PostgreSQL、`DATABASE_URL` 和 `APP_ORIGIN`，升级至迁移 head，初始化员工。
-2. 在 `backend/` 启动 FastAPI，在仓库根目录执行 `pnpm install --frozen-lockfile`、`pnpm dev`。开发代理将 `/admin-api` 转发到 `127.0.0.1:8000`。
-3. 打开开发服务器的 `/login`。`APP_ORIGIN` 应与地址栏源一致。员工首次改密后进入首个授权页面。
+首次运行时，准备 Python 3.14 和正在运行的 PostgreSQL 18，在本机创建 `jumoon` 数据库，并在仓库根目录安装依赖、执行迁移。
+
+```sh
+pnpm install --frozen-lockfile
+DATABASE_URL="${DATABASE_URL:-postgresql+psycopg:///jumoon}" uv run --locked --directory backend alembic upgrade head
+```
+
+新库需要按[后端说明](backend/README.md)初始化员工。日常在仓库根目录执行 `pnpm dev:all`，同时启动 Umi 和 FastAPI。打开 [登录页](http://localhost:7788/login)，按 `Ctrl+C` 可一并停止两个开发服务。
+
+开发代理将 `/admin-api` 转发到 `127.0.0.1:8000`。默认连接本机 `jumoon` 库，可通过 `DATABASE_URL` 指定其他开发库。设置 `PORT` 可更换前端端口，默认 `APP_ORIGIN` 会随端口更新。若使用其他主机名访问，设置 `APP_ORIGIN` 使其与地址栏源一致。单独启动前端可执行 `pnpm dev`。
 
 ## 回归检查
 

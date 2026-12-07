@@ -1,9 +1,11 @@
 import { useDialogFocus } from '@/shared/hooks/useDialogFocus';
-import { Alert, Button, DatePicker, Descriptions, Drawer, Input, Modal, Space, Spin, Timeline, message } from 'antd';
+import { Alert, Button, Descriptions, Drawer, Input, Modal, Space, Spin, Timeline, message } from 'antd';
 import { useRef, useState, type ReactNode } from 'react';
 import { isApiError } from '@/shared/api/client';
 import styles from './index.less';
-import dayjs, { type Dayjs } from 'dayjs';
+import type { Dayjs } from 'dayjs';
+import { BeijingDatePicker } from '@/shared/components/BeijingDatePicker';
+import { formatBeijingTime, paymentTimestamp } from '@/shared/utils/beijingTime';
 import { downloadPaymentFile, readFile, requests, states, type ActionBody, type PaymentFilePurpose, type ProjectOption, type RequestDetail } from '@/domains/finance/requests';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
 import PaymentForm, { AttachmentField, type FormFields } from './PaymentForm';
@@ -11,11 +13,10 @@ import PaymentForm, { AttachmentField, type FormFields } from './PaymentForm';
 export type DialogMode = 'create' | 'detail' | 'review' | 'pay' | 'withdraw' | 'resubmit';
 type Props = { mode: DialogMode; projects: ProjectOption[]; close: () => void; saved: () => void };
 const titles = { create:'发起付款申请', detail:'付款单详情', review:'审核付款申请', pay:'登记付款', withdraw:'撤回付款申请？', resubmit:'补充付款资料' };
-const time = (value: string | null) => value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '未记录';
 
 function PaymentHistory({ detail }: { detail: RequestDetail }) {
   return <section className={styles.paymentHistory}><h3>处理记录</h3>{detail.history.length ? <Timeline items={detail.history.map(event => ({
-    children: <><strong>{event.action}</strong> · {event.actor} · {time(event.createdAt)}{event.note && <p>{event.note}</p>}
+    children: <><strong>{event.action}</strong> · {event.actor} · {formatBeijingTime(event.createdAt)}{event.note && <p>{event.note}</p>}
       {event.snapshot && <details><summary>查看本次提交资料</summary><p>{[event.snapshot.project,event.snapshot.creatorName,
         event.snapshot.method,event.snapshot.currency + ' ' + event.snapshot.amount,event.snapshot.country,
         event.snapshot.urgent ? '加急' : '正常',event.snapshot.month,event.snapshot.remark].filter(Boolean).join(' · ')}</p></details>}</>,
@@ -54,9 +55,9 @@ function PaymentRecord({ detail, full }: { detail: RequestDetail; full: boolean 
         ['备注', detail.remark],
       ]} />
       <DetailGroup title="归档信息" fields={[
-        ['发起时间', time(detail.createdAt)], ['完成时间', time(detail.paidAt)],
-        ['合作月份/完成月份', [detail.cooperationMonth || '—', detail.paidAt ? dayjs(detail.paidAt).format('YYYY-MM') : '—'].join(' / ')],
-        ['日期', detail.paidAt && dayjs(detail.paidAt).format('YYYY-MM-DD')],
+        ['发起时间', formatBeijingTime(detail.createdAt)], ['完成时间', formatBeijingTime(detail.paidAt)],
+        ['合作月份/完成月份', [detail.cooperationMonth || '—', detail.paidAt ? formatBeijingTime(detail.paidAt, 'month') : '—'].join(' / ')],
+        ['日期', detail.paidAt && formatBeijingTime(detail.paidAt, 'date')],
         ['达人合作截图', attachment('cooperation')], ['付款凭证（如有）', attachment('receipt')],
       ]} />
     </div>;
@@ -130,14 +131,14 @@ function Editor({ mode, detail, projects, close, saved, stale }: Props & { detai
       {mode === 'withdraw' && <Button type="primary" loading={busy} onClick={() => mutate(async () => act({ action:'withdraw',version }))}>确认撤回</Button>}
       {mode === 'pay' && <Button type="primary" loading={busy} disabled={!paidAt} onClick={() => mutate(async () => {
         if (receipt && receipt.size > 5*1024*1024) throw new Error('凭证不能超过 5 MiB');
-        return act({ action:'pay',version,paidAt:paidAt!.toISOString(),receipt:receipt ? await readFile(receipt) : undefined });
+        return act({ action:'pay',version,paidAt:paymentTimestamp(paidAt!),receipt:receipt ? await readFile(receipt) : undefined });
       })}>确认登记</Button>}</Space>}>
     {errorView}<PaymentRecord detail={detail} full={false} />
     {returning && <label>退回原因<Input.TextArea aria-label="退回原因" maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} /></label>}
     {mode === 'review' && detail.history.length > 1 && <PaymentHistory detail={detail} />}
     {mode === 'withdraw' && <Alert showIcon message="撤回后可修改付款资料，再重新提交审核。若已登记付款，本次撤回会被拒绝。" />}
     {mode === 'pay' && <Space direction="vertical"><Alert showIcon message="请在实际付款完成后登记。登记后记录进入已付款。" />
-      <label>付款完成时间 <DatePicker aria-label="付款完成时间" showTime value={paidAt} onChange={setPaidAt} /></label>
+      <label>付款完成时间（北京时间） <BeijingDatePicker aria-label="付款完成时间" showTime value={paidAt} onChange={setPaidAt} /></label>
       <label>付款凭证（选填） <AttachmentField value={receipt} onChange={setReceipt} /></label></Space>}
   </Modal>;
 }
