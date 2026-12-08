@@ -8,12 +8,9 @@
     "dev": "node scripts/dev.mjs frontend",
     "dev:all": "node scripts/dev.mjs all",
     "build": "max build",
-    "preview": "max preview",
     "setup": "max setup",
     "postinstall": "max setup",
-    "start": "npm run dev",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "test": "vitest run"
   },
   "dependencies": {
     "@ant-design/icons": "^5.6.1",

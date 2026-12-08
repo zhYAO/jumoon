@@ -29,9 +29,9 @@ const path = '/admin-api/finance/requests';
 export const requests = {
   page: (params: Filters) => apiRequest<{ list: RequestRow[]; total: number; projects: ProjectOption[] }>(path + '/page', { params, skipErrorToast: true }),
   detail: (id: number) => apiRequest<RequestDetail>(path + '/' + id, { skipErrorToast: true }),
-  create: (data: PaymentFields, requestId: string) => apiRequest<number>(path + '/create', { method: 'POST', data: { ...data, requestId }, skipErrorToast: true }),
-  act: (id: number, data: ActionBody, requestId: string) => apiRequest<number>(path + '/' + id + '/action', { method: 'PUT', data: { ...data, requestId }, skipErrorToast: true }),
-  file: (id: number, purpose: PaymentFilePurpose) => apiRequest<Attachment & { type: string }>(path + '/' + id + '/file/' + purpose),
+  create: (data: PaymentFields, requestId: string) => apiRequest<number>(path + '/create', { method: 'POST', data: { ...data, requestId }, timeout: 0, skipErrorToast: true }),
+  act: (id: number, data: ActionBody, requestId: string) => apiRequest<number>(path + '/' + id + '/action', { method: 'PUT', data: { ...data, requestId }, timeout: 0, skipErrorToast: true }),
+  file: (id: number, purpose: PaymentFilePurpose) => apiRequest<Attachment & { type: string }>(path + '/' + id + '/file/' + purpose, { timeout: 0 }),
 };
 
 export function readFile(file: File): Promise<Attachment> {
@@ -43,7 +43,16 @@ export function readFile(file: File): Promise<Attachment> {
   });
 }
 export function saveFile(file: Attachment & { type: string }) {
-  const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(file.content), c => c.charCodeAt(0))], { type: file.type }));
+  const parts: BlobPart[] = [];
+  // Decode on Base64 boundaries to avoid expanding the entire file into a JS string and array.
+  const blockSize = 64 * 1024;
+  for (let offset = 0; offset < file.content.length; offset += blockSize) {
+    const block = atob(file.content.slice(offset, offset + blockSize));
+    const bytes = new Uint8Array(block.length);
+    for (let i = 0; i < block.length; i++) bytes[i] = block.charCodeAt(i);
+    parts.push(bytes);
+  }
+  const url = URL.createObjectURL(new Blob(parts, { type: file.type }));
   const link = document.createElement('a');
   link.href = url;
   link.download = file.name;
@@ -52,10 +61,13 @@ export function saveFile(file: Attachment & { type: string }) {
 }
 
 export async function downloadPaymentFile(id: number, purpose: PaymentFilePurpose) {
+  const hideLoading = message.loading('正在下载附件…', 0);
   try {
     saveFile(await requests.file(id, purpose));
   } catch (error) {
     // API failures already display a message or redirect an expired session.
     if (!isApiError(error)) message.error('附件下载失败，请重试');
+  } finally {
+    hideLoading();
   }
 }

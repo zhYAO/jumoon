@@ -42,6 +42,22 @@ def test_payment_form_errors_identify_the_invalid_field(employee):
     assert client.get(item, headers=headers).json()["data"]["state"] == "approved"
 
 
+def test_large_payment_attachment_roundtrip(employee):
+    client, db, uid, _ = employee
+    _, login = account(db, "manager")
+    project = db.scalar(text("INSERT INTO finance_project(name,owner_id) VALUES ('附件验收',:id) RETURNING id"), {"id": uid})
+    headers = auth(client, login)
+    content = b64encode(b"%PDF-" + b"0" * (6 * 1024 * 1024)).decode()
+    payment = dict(projectId=project, creatorName="收款人", amount="18.25", currency="USD", method="Wise",
+                   payeeInfo="收款资料", requestId=str(uuid4()), attachment={"name":"invoice.pdf","content":content})
+    result = client.post(PATH + "/create", headers=headers, json=payment)
+    assert result.status_code == 200
+    link = f"{PATH}/{result.json()['data']}/file/cooperation"
+    downloaded = client.get(link, headers=headers)
+    assert downloaded.status_code == 200
+    assert downloaded.json()["data"]["content"] == content
+
+
 def test_payment_lifecycle_shared_review_revisions_and_settlement(employee):
     client, db, uid, login = employee
     operator_id, operator_login = account(db, "operator")

@@ -1,7 +1,10 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 
 const [mode, ...frontendArgs] = process.argv.slice(2);
 const frontendPort = process.env.PORT || '7788';
+const isWindows = process.platform === 'win32';
+const maxCli = createRequire(import.meta.url).resolve('@umijs/max/bin/max.js');
 const children = [];
 let stopping = false;
 
@@ -10,8 +13,20 @@ function stop(exitCode) {
   stopping = true;
   process.exitCode = exitCode;
 
-  for (const { pid } of children) {
+  for (const child of children) {
+    const { pid } = child;
     if (!pid) continue;
+
+    if (isWindows) {
+      if (child.exitCode !== null || child.signalCode !== null) continue;
+      const { status } = spawnSync('taskkill.exe', ['/pid', String(pid), '/t', '/f'], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      if (status !== 0) child.kill();
+      continue;
+    }
+
     try {
       // Stop the whole process group, including child servers and workers.
       process.kill(-pid, 'SIGTERM');
@@ -24,7 +39,8 @@ function stop(exitCode) {
 function start(name, command, args, options) {
   const child = spawn(command, args, {
     ...options,
-    detached: true,
+    detached: !isWindows,
+    windowsHide: true,
     stdio: 'inherit',
   });
   children.push(child);
@@ -43,7 +59,7 @@ function start(name, command, args, options) {
 process.on('SIGINT', () => stop(130));
 process.on('SIGTERM', () => stop(143));
 
-start('前端', 'max', ['dev', ...frontendArgs], {
+start('前端', process.execPath, [maxCli, 'dev', ...frontendArgs], {
   env: {
     ...process.env,
     HOST: process.env.HOST || 'localhost',

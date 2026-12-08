@@ -101,7 +101,6 @@ function Editor({ mode, detail, projects, close, saved, stale }: Props & { detai
   function submit(values: FormFields) {
     void mutate(async () => {
       const { attachment, ...rest } = values;
-      if (attachment && attachment.size > 5 * 1024 * 1024) throw new Error('请选择 5 MiB 以内的附件');
       const payment = { ...rest, attachment:attachment ? await readFile(attachment) : undefined };
       return detail ? act({ action:'resubmit',version:detail.version,payment }) : requests.create(payment,key(JSON.stringify(payment)));
     });
@@ -115,7 +114,7 @@ function Editor({ mode, detail, projects, close, saved, stale }: Props & { detai
     return <Drawer open rootClassName={editing ? undefined : styles.detailDrawer} width={editing ? 654 : 700}
       title={editing ? title : <>{title}<small>{detail?.applicationNo} · {detail?.project}</small></>} onClose={close} closable={!busy} keyboard={!busy} maskClosable={!busy}
       footer={<Space style={{ display:'flex',justifyContent:'flex-end' }}>{cancel}{editing &&
-        <Button type="primary" form="payment-form" htmlType="submit" loading={busy}>{mode === 'create' ? '提交申请' : '重新提交'}</Button>}</Space>}>
+        <Button type="primary" form="payment-form" htmlType="submit" loading={busy}>{busy ? '正在提交…' : mode === 'create' ? '提交申请' : '重新提交'}</Button>}</Space>}>
       {errorView}{editing ? <PaymentForm projects={projects} detail={detail} disabled={busy} submit={submit} /> : detail && <PaymentRecord detail={detail} full />}
       {detail && <PaymentHistory detail={detail} />}
     </Drawer>;
@@ -130,9 +129,8 @@ function Editor({ mode, detail, projects, close, saved, stale }: Props & { detai
         <Button disabled={busy} onClick={() => setReturning(true)}>退回补充</Button><Button type="primary" loading={busy} onClick={approve}>通过审核</Button></>)}
       {mode === 'withdraw' && <Button type="primary" loading={busy} onClick={() => mutate(async () => act({ action:'withdraw',version }))}>确认撤回</Button>}
       {mode === 'pay' && <Button type="primary" loading={busy} disabled={!paidAt} onClick={() => mutate(async () => {
-        if (receipt && receipt.size > 5*1024*1024) throw new Error('凭证不能超过 5 MiB');
         return act({ action:'pay',version,paidAt:paymentTimestamp(paidAt!),receipt:receipt ? await readFile(receipt) : undefined });
-      })}>确认登记</Button>}</Space>}>
+      })}>{busy ? '正在登记…' : '确认登记'}</Button>}</Space>}>
     {errorView}<PaymentRecord detail={detail} full={false} />
     {returning && <label>退回原因<Input.TextArea aria-label="退回原因" maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} /></label>}
     {mode === 'review' && detail.history.length > 1 && <PaymentHistory detail={detail} />}

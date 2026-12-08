@@ -1,5 +1,5 @@
 import { useDialogFocus } from '@/shared/hooks/useDialogFocus';
-import { Alert, Button, Descriptions, Modal, Space, Table } from 'antd';
+import { Alert, Button, Descriptions, Modal, Space, Spin, Table } from 'antd';
 import { useMemo, useRef, useState } from 'react';
 import { paymentExcel, type ExcelRow, type ExportFilters } from '@/domains/finance/excel';
 import styles from './index.less';
@@ -11,14 +11,15 @@ export default function PaymentExcelDialog({ mode,filters,project,close,saved }:
   const [file,setFile] = useState<Attachment>();
   const [rows,setRows] = useState<ExcelRow[]>();
   const [done,setDone] = useState(false);
-  const [busy,setBusy] = useState(false);
+  const [activity,setActivity] = useState('');
+  const busy = Boolean(activity);
   const [error,setError] = useState('');
   const lock = useRef(false);
-  async function run(action:()=>Promise<void>) {
+  async function run(label:string, action:()=>Promise<void>) {
     if (lock.current) return;
-    lock.current = true; setBusy(true); setError('');
+    lock.current = true; setActivity(label); setError('');
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : '操作失败，请重试'); }
-    finally { lock.current = false; setBusy(false); }
+    finally { lock.current = false; setActivity(''); }
   }
   const exporting = mode === 'export';
   const title = exporting ? '导出付款明细表' : done ? '导入结果' : rows ? '预览并校验' : '导入付款明细表';
@@ -36,12 +37,13 @@ export default function PaymentExcelDialog({ mode,filters,project,close,saved }:
   return <Modal open centered className={done ? `jumoon-dialog ${styles.importResult}` : 'jumoon-dialog'}
     styles={{ mask:{ background:'rgba(27,33,68,.4)' } }} width={rows ? 920 : 764} title={title} onCancel={close} closable={!busy} keyboard={!busy} maskClosable={!busy}
     footer={<Space>{!done && <Button disabled={busy} onClick={rows ? () => { setRows(undefined);setError(''); } : close}>{rows ? '返回上传' : '取消'}</Button>}
-      {exporting ? <Button type="primary" loading={busy} onClick={() => run(async () => { saveFile(await paymentExcel.export(filters));close(); })}>导出付款明细表</Button>
+      {exporting ? <Button type="primary" disabled={busy} onClick={() => run('正在导出付款明细表…', async () => { saveFile(await paymentExcel.export(filters));close(); })}>导出付款明细表</Button>
       : done ? <Button type="primary" onClick={close}>完成</Button> : rows ?
-        <Button type="primary" disabled={!eligibleRows.length} loading={busy} onClick={() => run(async () => {
+        <Button type="primary" disabled={!eligibleRows.length || busy} onClick={() => run('正在上传并导入…', async () => {
           if (!file) return;setRows(await paymentExcel.confirm(file,eligibleRows));setDone(true);saved?.();
         })}>确认导入</Button> :
-        <Button type="primary" disabled={!file} loading={busy} onClick={() => run(async () => { if(file) setRows(await paymentExcel.preview(file)); })}>预览并校验</Button>}</Space>}>
+        <Button type="primary" disabled={!file || busy} onClick={() => run('正在上传并校验…', async () => { if(file) setRows(await paymentExcel.preview(file)); })}>预览并校验</Button>}</Space>}>
+    {activity && <div role="status"><Space><Spin size="small" />{activity}</Space></div>}
     {error && <Alert type="error" showIcon message={error} />}
     {exporting ? <Descriptions title="当前导出范围" items={[
       { key:'project',label:'项目',children:project || '全部项目' },
@@ -54,11 +56,11 @@ export default function PaymentExcelDialog({ mode,filters,project,close,saved }:
       {file && <span>{file.name}</span>}
       <input type="file" accept=".xlsx" aria-label="选择付款明细表" disabled={busy} onChange={e => {
         const selection = e.target.files?.[0];setFile(undefined);
-        if (selection) void run(async () => {
-          if (!selection.name.toLowerCase().endsWith('.xlsx') || selection.size>5*1024*1024) throw new Error('请选择 5 MiB 以内的 .xlsx 付款明细表');
+        if (selection) void run('正在读取文件…', async () => {
+          if (!selection.name.toLowerCase().endsWith('.xlsx')) throw new Error('请选择 .xlsx 付款明细表');
           setFile(await readFile(selection));
         });
-      }} /><Button type="link" disabled={busy} onClick={() => run(async () => saveFile(await paymentExcel.template()))}>下载付款明细表模板</Button>
+      }} /><Button type="link" disabled={busy} onClick={() => run('正在下载模板…', async () => saveFile(await paymentExcel.template()))}>下载付款明细表模板</Button>
       <p>待审核行进入财务待办。已付款行须填写付款完成时间，并计入项目支出。重复编号会跳过。</p></Space> :
       <><p>{file?.name} · 工作表「{rows[0]?.sheet || '付款明细表'}」 · {rows.length} 行记录</p>
         {done && <dl className={styles.importCounts}>

@@ -29,7 +29,7 @@ export default function PaymentForm({ projects, detail, submit, disabled }: {
     <Form.Item name="cooperationMonth" label="合作月份 / 完成月份"><Input type="month" /></Form.Item>
     <Form.Item name="payeeInfo" label="红人付款信息" rules={[...required,{ whitespace:true }]}><Input.TextArea maxLength={2000} placeholder="填写收款账号或银行资料" /></Form.Item>
     <Form.Item name="remark" label="备注"><Input.TextArea maxLength={1000} placeholder="选填补充信息" /></Form.Item>
-    <Form.Item name="attachment" label="达人合作截图" extra={detail?.files.find(f => f.purpose === 'cooperation')?.name || '可选 · PNG、JPG 或 PDF，最多 5 MiB'}>
+    <Form.Item name="attachment" label="达人合作截图" extra={detail?.files.find(f => f.purpose === 'cooperation')?.name || '可选 · PNG、JPG 或 PDF'}>
       <AttachmentField /></Form.Item>
   </Form>;
 }

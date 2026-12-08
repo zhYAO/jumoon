@@ -15,22 +15,19 @@ Currency = Literal["USD","CNY","EUR","GBP","JPY","HKD","SGD","AUD","CAD"]
 Method = Literal["PayPal","Wise","Bank","Zelle"]
 FILE_ERRORS = {
     "payment_file_content": "文件无法读取，请重新选择文件",
-    "payment_file_size": "文件不能超过 5 MiB",
     "payment_file_format": "文件内容须与扩展名一致，并使用 PNG、JPG 或 PDF",
 }
 
 
 class FileData(BaseModel):
     name: Text
-    content: str = Field(max_length=6990508, repr=False)
+    content: str = Field(repr=False)
 
     def decoded(self):
         try:
             raw = base64.b64decode(self.content, validate=True)
         except ValueError:
             raise PydanticCustomError("payment_file_content", FILE_ERRORS["payment_file_content"])
-        if len(raw) > 5 * 1024 * 1024:
-            raise PydanticCustomError("payment_file_size", FILE_ERRORS["payment_file_size"])
         for prefix, mime, extensions in [(b"%PDF-", "application/pdf", (".pdf",)),
             (bytes.fromhex("89504e470d0a1a0a"), "image/png", (".png",)),
             (bytes.fromhex("ffd8ff"), "image/jpeg", (".jpg",".jpeg"))]:
@@ -111,8 +108,6 @@ def validation_message(errors) -> str | None:
             label = "达人合作截图"
         else:
             continue
-        if location[-1:] == ("content",) and error_type == "string_too_long":
-            error_type = "payment_file_size"
         return f"{label}：{FILE_ERRORS.get(error_type, '文件无效，请重新选择文件')}"
     return None
 

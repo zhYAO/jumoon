@@ -27,7 +27,7 @@ SHEET_NAME = "付款明细表"
 
 class WorkbookFile(BaseModel):
     name: str = Field(max_length=255)
-    content: str = Field(max_length=6990508, repr=False)
+    content: str = Field(repr=False)
 
 
 def workbook(name, rows):
@@ -61,8 +61,8 @@ def rows_from_upload(file):
         raw = base64.b64decode(file.content,validate=True)
         with ZipFile(BytesIO(raw)) as archive:
             members = archive.infolist()
-            if len(members)>200 or sum(m.file_size for m in members)>32*1024*1024:
-                raise HTTPException(422,"文件过大，请拆分付款明细表")
+            if len(members) > 200:
+                raise HTTPException(422,"工作簿内部文件过多，请拆分付款明细表")
         book = load_workbook(BytesIO(raw),read_only=True,data_only=False,keep_links=False)
         try:
             # 兼容此前下载的模板，结果显示实际工作表名，便于定位原表行。

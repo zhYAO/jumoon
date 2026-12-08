@@ -13,11 +13,28 @@
 
 ## 本地运行
 
-首次运行时，准备 Python 3.14 和正在运行的 PostgreSQL 18，在本机创建 `jumoon` 数据库，并在仓库根目录安装依赖、执行迁移。
+首次运行时，准备 Node.js、pnpm、uv、Python 3.14 和正在运行的 PostgreSQL 18，在本机创建 `jumoon` 数据库，并在仓库根目录安装依赖。
 
 ```sh
 pnpm install --frozen-lockfile
-DATABASE_URL="${DATABASE_URL:-postgresql+psycopg:///jumoon}" uv run --locked --directory backend alembic upgrade head
+```
+
+macOS 可使用本机免密数据库连接，也可以设置自己的连接串。
+
+```sh
+export DATABASE_URL="${DATABASE_URL:-postgresql+psycopg:///jumoon}"
+```
+
+Windows PowerShell 按本机 PostgreSQL 账号和密码设置连接串。
+
+```powershell
+$env:DATABASE_URL = 'postgresql+psycopg://postgres:YOUR_PASSWORD@127.0.0.1:5432/jumoon'
+```
+
+在同一个终端执行迁移。
+
+```sh
+uv run --locked --directory backend alembic upgrade head
 ```
 
 新库需要按[后端说明](backend/README.md)初始化员工。日常在仓库根目录执行 `pnpm dev:all`，同时启动 Umi 和 FastAPI。打开 [登录页](http://localhost:7788/login)，按 `Ctrl+C` 可一并停止两个开发服务。
