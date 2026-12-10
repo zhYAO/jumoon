@@ -1,6 +1,15 @@
 """Enabled employee role scopes, shared by queries and protected mutations."""
+from sqlalchemy import text
+
 # Keep the payment-specific role scope identical in queries and the role directory.
 PAYMENT_SCOPE = "CASE WHEN r.code='super_admin' THEN 1 WHEN r.code='operator' THEN 5 ELSE r.data_scope END"
+
+
+def has_all_payment_scope(db, uid) -> bool:
+    return db.scalar(text(f"""SELECT EXISTS (
+        SELECT 1 FROM iam_user_role ur JOIN iam_role r ON r.id=ur.role_id
+        WHERE ur.user_id=:uid AND r.enabled AND ({PAYMENT_SCOPE})=1
+    )"""), {"uid": uid})
 
 
 def visible_employees(*, operator_is_personal=False, include_self=False):

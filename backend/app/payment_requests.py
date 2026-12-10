@@ -11,7 +11,7 @@ from app.db import database
 from app.finance import PAYMENT_PAGE_SIZE, SCOPE
 from app.iam.auth import same_origin
 from app.iam.permissions import authorized_employee, employee_access, has_permission
-from app.iam.scope import visible_employees
+from app.iam.scope import has_all_payment_scope, visible_employees
 from app.payment_forms import Action, FileData, NewPayment, PaymentFields, digest
 
 router = APIRouter(prefix="/admin-api/finance/requests")
@@ -31,6 +31,10 @@ VISIBLE = """(r.applicant_id=:uid OR
         OR EXISTS (SELECT 1 FROM finance_request_event e WHERE e.actor_id=:uid AND e.request_id=r.id))))"""
 
 
+def request_scope(db, uid):
+    return ("", []) if has_all_payment_scope(db, uid) else (SCOPE, [VISIBLE])
+
+
 def reading_params(request, db):
     user,info = authorized_employee(request, db, "finance:paid:query")
     return {"uid":user.id,"review":has_permission(info,REVIEW)}
@@ -39,15 +43,17 @@ def reading_params(request, db):
 @router.get("/page")
 def page(request: Request, view: Literal["mine","queue","all"]="mine", projectId: Annotated[int|None,Query(gt=0)]=None,
          keyword: Annotated[str,Query(max_length=160)]="", state: str="", method: str="", currency: str="",
-         pageNo: Annotated[int,Query(ge=1,le=10000000)]=1, db: Session=Depends(database)):
+         pageNo: Annotated[int,Query(ge=1,le=10000)]=1, includeProjects: bool=True, db: Session=Depends(database)):
     params = reading_params(request,db)
     if view=="queue" and not params["review"]:
         raise HTTPException(403,"无权查看财务待办")
-    conditions=[VISIBLE]
+    scope, conditions = "", []
     if view=="mine":
         conditions.append("r.applicant_id=:uid")
-    if view=="queue":
+    elif view=="queue":
         conditions.append("r.state IN ('pending','approved')")
+    else:
+        scope, conditions = request_scope(db, params["uid"])
     for col,val in [("project_id",projectId),("state",state),("currency",currency)]:
         if val:
             conditions.append(f"r.{col}=:{col}")
@@ -59,19 +65,25 @@ def page(request: Request, view: Literal["mine","queue","all"]="mine", projectId
         conditions.append("strpos(lower(concat_ws(' ',r.application_no,r.creator_name,u.nickname)),lower(:q))>0")
         params["q"]=keyword.strip()
     params.update(size=PAYMENT_PAGE_SIZE, offset=(pageNo-1)*PAYMENT_PAGE_SIZE)
-    rows=db.execute(text(SCOPE+", filtered AS (SELECT "+COLUMNS+SOURCE+" WHERE "+" AND ".join(conditions)+"""),
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+    prefix = scope + ", " if scope else "WITH "
+    rows=db.execute(text(prefix+"filtered AS (SELECT "+COLUMNS+SOURCE+where+"""),
         page AS (SELECT * FROM filtered ORDER BY id DESC LIMIT :size OFFSET :offset)
         SELECT totals.total,page.* FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page ON true
         ORDER BY page.id DESC"""),params).mappings().all()
-    projects=db.execute(text("SELECT id,name FROM finance_project ORDER BY name,id")).mappings().all()
+    projects=None
+    if includeProjects:
+        projects=db.execute(text("SELECT id,name FROM finance_project ORDER BY name,id")).mappings().all()
     return {"code":0,"data":{"list":[{k:v for k,v in r.items() if k!="total"} for r in rows if r.id is not None],
                             "total":rows[0].total,"projects":projects},"msg":""}
 
 
 def visible_record(db, params, rid):
-    row=db.execute(text(SCOPE+" SELECT "+COLUMNS+""",r.country,r.urgent,r.cooperation_month AS "cooperationMonth",
+    scope, conditions = request_scope(db, params["uid"])
+    conditions.append("r.id=:id")
+    row=db.execute(text(scope+" SELECT "+COLUMNS+""",r.country,r.urgent,r.cooperation_month AS "cooperationMonth",
         r.remark,r.payee_info,paid.paid_at AS "paidAt" """+SOURCE+
-        "LEFT JOIN finance_paid_payment paid ON paid.application_no=r.application_no WHERE r.id=:id AND "+VISIBLE),
+        "LEFT JOIN finance_paid_payment paid ON paid.application_no=r.application_no WHERE "+" AND ".join(conditions)),
         {**params,"id":rid}).mappings().one_or_none()
     if row is None:
         raise HTTPException(404,"申请不存在或无权查看")

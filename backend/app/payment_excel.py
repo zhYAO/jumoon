@@ -9,11 +9,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import database
-from app.finance import PAID_KEYWORD_MATCH, PAID_KEYWORD_MAX_LENGTH, PROJECT, SCOPE
+from app.finance import PAID_KEYWORD_MATCH, PAID_KEYWORD_MAX_LENGTH, PROJECT, shanghai_day_bounds
 from app.iam.auth import same_origin
 from app.iam.permissions import authorized_employee, employee_access, has_permission
 from app.payment_forms import PaymentFields
-from app.payment_requests import REVIEW, SOURCE, VISIBLE, new_request, record, settle
+from app.payment_requests import REVIEW, SOURCE, new_request, request_scope, record, settle
 from app.payment_workbook import SHANGHAI, STATES, WorkbookFile, rows_from_upload, workbook
 
 router = APIRouter(prefix="/admin-api/finance/excel")
@@ -40,7 +40,7 @@ def export(request:Request,view:Literal["mine","queue","all","paid"],projectId:P
     if view=="queue" and not review:
         raise HTTPException(403,"无权导出财务待办")
     params={"uid":actor.id,"review":review}
-    conditions=[VISIBLE]
+    scope, conditions = request_scope(db, actor.id)
     if view=="mine":
         conditions.append("r.applicant_id=:uid")
     elif view=="queue":
@@ -61,8 +61,8 @@ def export(request:Request,view:Literal["mine","queue","all","paid"],projectId:P
         conditions.append("r.method = ANY(string_to_array(:method, ','))")
         params["method"] = method
     if paidOn:
-        conditions.append("(paid.paid_at AT TIME ZONE 'Asia/Shanghai')::date=:day")
-        params["day"]=paidOn
+        conditions.append("paid.paid_at >= :day_start AND paid.paid_at < :day_end")
+        params["day_start"], params["day_end"] = shanghai_day_bounds(paidOn)
     keyword=keyword.strip()
     if keyword:
         conditions.append(PAID_KEYWORD_MATCH if view=="paid" else
@@ -71,8 +71,9 @@ def export(request:Request,view:Literal["mine","queue","all","paid"],projectId:P
     sql = """SELECT r.application_no AS number,p.name AS project,u.email AS applicant,r.creator_name AS "creatorName",
         r.amount,r.currency,r.method,r.state,paid.paid_at AS "paidAt",r.payee_info AS "payeeInfo",r.country,
         r.urgent,r.cooperation_month AS month,r.remark""" + SOURCE + """
-        LEFT JOIN finance_paid_payment paid ON paid.application_no=r.application_no WHERE """
-    rows=db.execute(text(SCOPE+sql+" AND ".join(conditions)+" ORDER BY r.id DESC"),params).mappings()
+        LEFT JOIN finance_paid_payment paid ON paid.application_no=r.application_no """
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+    rows=db.execute(text(scope+sql+where+" ORDER BY r.id DESC"),params).mappings()
     return response(workbook("付款明细表",({**r,"state":STATES[r.state],"urgent":"加急" if r.urgent else "正常"} for r in rows)))
 
 

@@ -25,8 +25,8 @@ PAYMENT_SOURCE = """FROM finance_request_event e JOIN finance_request r ON r.id=
                     JOIN iam_user a ON a.id=e.actor_id"""
 PAYMENT_COLUMNS = """'payment' AS module_code,e.id,e.created_at,e.action,0 AS result_code,NULL::text AS user_ip,
                      a.email AS actor,a.nickname AS nickname,true AS legacy_nickname,r.application_no AS target"""
-MODULE_QUERIES = {"user": f"SELECT {USER_COLUMNS} {USER_SOURCE}",
-                  "payment": f"SELECT {PAYMENT_COLUMNS} {PAYMENT_SOURCE}"}
+MODULE_QUERIES = {"user": f"SELECT {USER_COLUMNS} {USER_SOURCE} WHERE l.created_at BETWEEN :begin AND :end",
+                  "payment": f"SELECT {PAYMENT_COLUMNS} {PAYMENT_SOURCE} WHERE e.created_at BETWEEN :begin AND :end"}
 
 
 def audit_reader(request: Request, db: Session = Depends(database)):
@@ -49,7 +49,7 @@ def instant(value: datetime) -> datetime:
 
 
 @router.get("/page", dependencies=[Depends(audit_reader)])
-def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=2147483647)] = 1,
+def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=10000)] = 1,
          pageSize: Annotated[int, Query(ge=1, le=100)] = 20, userEmail: Annotated[str, Query(max_length=320)] = "",
          module: str = "", includePayment: bool = False, actionName: str = "", success: bool | None = None,
          resultCode: int | None = None,
@@ -65,7 +65,7 @@ def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=
     # Old clients open details with just the ID, which is only unique within a module.
     source = (" UNION ALL ".join(MODULE_QUERIES.values()) if includePayment and not module
               else MODULE_QUERIES[module or "user"])
-    predicates = ["created_at BETWEEN :begin AND :end"]
+    predicates = []
     params = {"begin": begin, "end": end, "size": pageSize, "offset": (pageNo-1)*pageSize}
     if userEmail.strip():
         predicates.append("strpos(lower(actor),lower(:email)) > 0")
@@ -81,8 +81,9 @@ def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=
     if resultCode is not None:
         predicates.append("result_code=:result")
         params["result"] = resultCode
+    where = " WHERE " + " AND ".join(predicates) if predicates else ""
     rows = db.execute(text(f"""
-        WITH filtered AS (SELECT * FROM ({source}) AS events WHERE {" AND ".join(predicates)}),
+        WITH filtered AS (SELECT * FROM ({source}) AS events{where}),
         page AS (SELECT * FROM filtered ORDER BY created_at DESC,id DESC,module_code LIMIT :size OFFSET :offset)
         SELECT counts.total,page.* FROM (SELECT count(*) AS total FROM filtered) counts
         LEFT JOIN page ON true ORDER BY page.created_at DESC,page.id DESC,page.module_code

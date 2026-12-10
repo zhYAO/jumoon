@@ -1,6 +1,7 @@
 """Read completed disbursements from the employee's authorized ledger."""
-from datetime import date
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import Field, StringConstraints
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db import database
 from app.iam.permissions import employee_access
-from app.iam.scope import visible_employees
+from app.iam.scope import has_all_payment_scope, visible_employees
 
 router = APIRouter(prefix="/admin-api/finance")
 PROJECT = Annotated[Annotated[int, Field(gt=0)] | Literal["all"] | None, Query()]
@@ -29,8 +30,14 @@ SCOPE = visible_employees(operator_is_personal=True) + """, visible_paid AS (
        OR EXISTS (SELECT 1 FROM viewer WHERE code='super_admin' OR data_scope=1)
 )
 """
-PROJECT_SELECTION = " FROM visible_paid AS paid WHERE (cast(:project AS bigint) IS NULL OR paid.project_id=:project)"
-SELECTION = PROJECT_SELECTION + " AND (cast(:currency AS varchar) IS NULL OR paid.currency=:currency)"
+
+
+def shanghai_day_bounds(day: date) -> tuple[datetime, datetime]:
+    start = datetime.combine(day, time.min, ZoneInfo("Asia/Shanghai"))
+    # The final representable local day still has a representable end in UTC.
+    if day == date.max:
+        return start, start.astimezone(timezone.utc) + timedelta(days=1)
+    return start, start + timedelta(days=1)
 
 
 def selection(db, uid, project, currency):
@@ -41,13 +48,17 @@ def selection(db, uid, project, currency):
     if project not in (None, "all") and not any(row["id"] == project for row in projects):
         raise HTTPException(404, "项目不存在")
     params["project"] = None if project == "all" else project
-    currencies = db.scalars(text(SCOPE +
-        "SELECT DISTINCT currency" + PROJECT_SELECTION + " ORDER BY currency"), params).all()
+    scope = "" if has_all_payment_scope(db, uid) else SCOPE
+    table = "visible_paid" if scope else "finance_paid_payment"
+    source = f" FROM {table} AS paid WHERE (cast(:project AS bigint) IS NULL OR paid.project_id=:project)"
+    currencies = db.scalars(text(scope +
+        "SELECT DISTINCT currency" + source + " ORDER BY currency"), params).all()
     if currency not in (None, "all") and currency not in currencies:
         raise HTTPException(404, "当前项目没有该币种的已付款记录")
     selected_currency = currency or next(iter(currencies), None)
     params["currency"] = None if selected_currency == "all" else selected_currency
-    return params, {"projects": projects, "currencies": currencies,
+    source += " AND (cast(:currency AS varchar) IS NULL OR paid.currency=:currency)"
+    return scope, source, params, {"projects": projects, "currencies": currencies,
                     "projectId": project, "currency": selected_currency}
 
 
@@ -55,11 +66,11 @@ def selection(db, uid, project, currency):
 def summary(request: Request, projectId: PROJECT = None, currency: CURRENCY = None,
             db: Session = Depends(database)):
     user = employee_access(request, db, "finance:summary:query")
-    params, result = selection(db, user.id, projectId, currency)
-    groups = db.execute(text(SCOPE + """
+    scope, source, params, result = selection(db, user.id, projectId, currency)
+    groups = db.execute(text(scope + """
         SELECT currency, to_char(paid_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM') AS month,
                method, sum(amount) AS amount, count(*) AS count
-        """ + SELECTION + """
+        """ + source + """
         GROUP BY GROUPING SETS ((currency,month),(currency,method),(currency))
         ORDER BY currency,month,method
     """), params)
@@ -86,16 +97,20 @@ def summary(request: Request, projectId: PROJECT = None, currency: CURRENCY = No
 def paid_page(request: Request, projectId: PROJECT = None, currency: CURRENCY = None,
               keyword: Annotated[str, Query(max_length=PAID_KEYWORD_MAX_LENGTH)] = "",
               method: Annotated[str, Query(max_length=100)] = "", paidOn: date | None = None,
-              pageNo: Annotated[int, Query(ge=1, le=10000000)] = 1, db: Session = Depends(database)):
+              pageNo: Annotated[int, Query(ge=1, le=10000)] = 1, db: Session = Depends(database)):
     user = employee_access(request, db, "finance:paid:query")
-    params, result = selection(db, user.id, projectId, currency)
-    result["methods"] = db.scalars(text(SCOPE + "SELECT DISTINCT method" + SELECTION + " ORDER BY method"), params).all()
-    params.update(keyword=keyword.strip(), method=method, day=paidOn,
+    scope, source, params, result = selection(db, user.id, projectId, currency)
+    result["methods"] = db.scalars(text(scope + "SELECT DISTINCT method" + source + " ORDER BY method"), params).all()
+    params.update(keyword=keyword.strip(), method=method,
                   size=PAYMENT_PAGE_SIZE, offset=(pageNo-1)*PAYMENT_PAGE_SIZE)
-    rows = db.execute(text(SCOPE + """, filtered AS (
-        SELECT * """ + SELECTION + """
-          AND (:method='' OR method=:method)
-          AND (cast(:day AS date) IS NULL OR (paid_at AT TIME ZONE 'Asia/Shanghai')::date=:day)
+    day_filter = ""
+    if paidOn:
+        params["day_start"], params["day_end"] = shanghai_day_bounds(paidOn)
+        day_filter = " AND paid_at >= :day_start AND paid_at < :day_end"
+    with_filtered = scope + ", " if scope else "WITH "
+    rows = db.execute(text(with_filtered + """filtered AS (
+        SELECT * """ + source + """
+          AND (:method='' OR method=:method)""" + day_filter + """
           AND (:keyword='' OR """ + PAID_KEYWORD_MATCH + """)
     ), page AS (SELECT * FROM filtered ORDER BY paid_at DESC,id DESC LIMIT :size OFFSET :offset)
     SELECT totals.total,p.id,p.application_no AS "applicationNo",p.creator_name AS "creatorName",

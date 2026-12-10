@@ -1,6 +1,11 @@
-import { createElement } from 'react';
+import { Children, createElement, isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import RequestList from '@/pages/Finance/RequestList';
+import PaymentResults from '@/pages/Finance/PaymentResults';
+import { requests, type Filters } from '@/domains/finance/requests';
+import * as queryHook from '@/shared/hooks/useReadQuery';
+import { Select } from 'antd';
 import PaymentsWorkspace from '@/pages/Finance/PaymentsWorkspace';
 
 const route = vi.hoisted(() => ({
@@ -47,4 +52,37 @@ describe('付款管理页签', () => {
     expect(html).toMatch(/<thead[^>]*>.*付款金额.*<\/thead>/);
     expect(html).not.toMatch(/暂无(已付款记录|符合条件的付款申请)/);
   });
+});
+
+// Inspect the same Select and pagination elements that the page renders in the browser.
+function childOfType(node: ReactNode, type: unknown): React.ReactElement | undefined {
+  for (const child of Children.toArray(node)) {
+    if (!isValidElement<{ children?: ReactNode }>(child)) continue;
+    if (child.type === type) return child;
+    const nested = childOfType(child.props.children, type);
+    if (nested) return nested;
+  }
+}
+
+it.each([null, undefined])('翻页复用项目选项，兼容 projects=%s', missing => {
+  const projects = [{ id: 7, name: '夏季' }];
+  const page = vi.spyOn(requests, 'page').mockResolvedValue({ list: [], total: 21 });
+  // SSR has no effects. Supply the two completed reads while exercising the real page loader.
+  function read(load: (filters: Filters) => Promise<unknown>, filters: Filters) {
+    void load(filters);
+    return { result: { loading: false, data: { filters, page: {
+      list: [], total: 21, projects: filters.pageNo === 1 ? projects : missing,
+    } } }, retry: vi.fn() };
+  }
+  vi.spyOn(queryHook, 'useReadQuery').mockImplementation(read as typeof queryHook.useReadQuery);
+  function Pages() {
+    const tree = RequestList({ view: 'all' });
+    const pagination = childOfType(tree, PaymentResults)!;
+    expect(childOfType(tree, Select)!.props.options).toEqual([{ value: 7, label: '夏季' }]);
+    if (pagination.props.current === 1) pagination.props.onPageChange(2);
+    return null;
+  }
+  renderToStaticMarkup(createElement(Pages));
+  expect(page).toHaveBeenCalledWith({ view: 'all', pageNo: 1 });
+  expect(page).toHaveBeenLastCalledWith({ view: 'all', pageNo: 2, includeProjects: false });
 });

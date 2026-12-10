@@ -30,14 +30,16 @@ export default function RequestList({ view }: { view: View }) {
   const [target,setTarget] = useState<Target>();
   const { result,retry } = useReadQuery(readPage,filters);
   const data = 'data' in result && result.data.filters === filters ? result.data.page : undefined;
+  const [lastProjects,setLastProjects] = useState(data?.projects);
+  if (data?.projects != null && lastProjects !== data.projects) setLastProjects(data.projects);
+  const cachedProjects = data?.projects ?? lastProjects;
+  const projects = cachedProjects ?? [];
+  const includeProjects = cachedProjects == null;
   if (data) {
     const lastPage = Math.max(1, Math.ceil(data.total / DEFAULT_PAGE_SIZE));
-    if (filters.pageNo > lastPage) setFilters({ ...filters, pageNo: lastPage });
+    if (filters.pageNo > lastPage) setFilters({ ...filters, pageNo: lastPage, includeProjects });
   }
-  const [lastProjects,setLastProjects] = useState(data?.projects);
-  if (data && lastProjects !== data.projects) setLastProjects(data.projects);
-  const projects = lastProjects || [];
-  function filter(values: Partial<Filters>) { setFilters(prev => ({ ...prev,pageNo:1,...values })); }
+  function filter(values: Partial<Filters>) { setFilters(prev => ({ ...prev,pageNo:1,includeProjects,...values })); }
   function close() { setTarget(undefined); setCreating(false); }
   function saved() { close(); retry(); }
   const manager = initialState?.permissionInfo?.isSuperAdmin || initialState?.permissionInfo?.roles.includes('manager');
@@ -68,7 +70,7 @@ export default function RequestList({ view }: { view: View }) {
       {view === 'mine' ? [fields.search, fields.project, fields.state, fields.method]
         : view === 'queue' ? [fields.method, fields.state, fields.project, fields.search]
         : [fields.project, fields.state, fields.method, fields.search]}
-      <Button onClick={() => { setResetCount(n => n + 1); setFilters({ view,pageNo:1 }); }}>重置</Button>
+      <Button onClick={() => { setResetCount(n => n + 1); setFilters({ view,pageNo:1,includeProjects }); }}>重置</Button>
     </section>
     <PaymentResults<RequestRow>
       title={view === 'queue' ? '付款待办' : '申请记录'}

@@ -6,7 +6,7 @@ from openpyxl import load_workbook
 from sqlalchemy import text
 
 from app.payment_workbook import WorkbookFile, rows_from_upload, workbook
-from test_finance_and_reset import PAID, account, auth, role
+from test_finance_and_reset import PAID, SUMMARY, account, auth, role
 
 PATH = "/admin-api/finance/excel/"
 
@@ -66,7 +66,7 @@ def test_mixed_workbook_preview_commit_repeat_and_scoped_export(employee):
 def test_paid_overview_export_filters_projects_and_currencies_within_scope(employee):
     client, db, uid, finance_login = employee
     role(db,uid,"finance")
-    _, first_login=account(db,"operator")
+    first_uid, first_login=account(db,"operator")
     _, second_login=account(db,"operator")
     _, unrelated_login=account(db,"finance")
     finance=auth(client,finance_login)
@@ -84,9 +84,9 @@ def test_paid_overview_export_filters_projects_and_currencies_within_scope(emplo
     assert confirmed.status_code == 200
     assert [r["outcome"] for r in confirmed.json()["data"]] == ["paid","paid","pending"]
 
-    def exported(headers, project="all", currency="all"):
+    def exported(headers, project="all", currency="all", **filters):
         response=client.get(PATH+"export",headers=headers,
-                            params={"view":"paid","projectId":project,"currency":currency})
+                            params={"view":"paid","projectId":project,"currency":currency,**filters})
         assert response.status_code == 200
         with BytesIO(base64.b64decode(response.json()["data"]["content"])) as stream:
             book=load_workbook(stream)
@@ -100,6 +100,38 @@ def test_paid_overview_export_filters_projects_and_currencies_within_scope(emplo
     assert exported(finance,currency="EUR")=={"WINTER-EUR":expected["WINTER-EUR"]}
     assert exported(first)=={"AUTUMN-JPY":expected["AUTUMN-JPY"]}
     assert exported(unrelated)=={}
+    requests_page = "/admin-api/finance/requests/page"
+    db.execute(text("UPDATE finance_paid_payment SET paid_at='1990-07-01T15:30:00Z' WHERE application_no='AUTUMN-JPY'"))
+    for day, numbers in [("1990-07-01", set()), ("1990-07-02", {"AUTUMN-JPY"})]:
+        query = {"projectId": "all", "currency": "all", "paidOn": day}
+        page = client.get(PAID, headers=finance, params=query).json()["data"]
+        assert {r["applicationNo"] for r in page["list"]} == set(exported(finance, paidOn=day)) == numbers
+
+    db.execute(text("UPDATE iam_role SET data_scope=1 WHERE code='operator'"))
+    for manager in (False, True):
+        if manager:
+            role(db, first_uid, "manager")
+        query = {"projectId":"all", "currency":"all"}
+        overview = client.get(SUMMARY, headers=first, params=query)
+        if manager:
+            assert overview.json()["data"]["count"] == 2
+        else:
+            assert overview.status_code == 403
+        page = client.get(PAID, headers=first, params=query).json()["data"]
+        params = {"view":"all", "state":"paid"}
+        full = client.get(requests_page, headers=first, params=params).json()["data"]
+        lean = client.get(requests_page, headers=first, params={**params, "includeProjects":False}).json()["data"]
+        assert full["projects"] and lean == {**full, "projects": None}
+        numbers = set(expected) if manager else {"AUTUMN-JPY"}
+        assert {r["applicationNo"] for r in page["list"]} == set(exported(first)) == numbers
+        assert {r["applicationNo"] for r in lean["list"]} == numbers
+    # Full payment scope from a regular role still does not grant export of others' records.
+    db.execute(text("DELETE FROM iam_user_role WHERE user_id=:uid AND role_id=(SELECT id FROM iam_role WHERE code='manager')"),
+               {"uid": first_uid})
+    role(db, first_uid, "bd")
+    db.execute(text("UPDATE iam_role SET data_scope=1 WHERE code='bd'"))
+    assert client.get(PAID, headers=first, params=query).json()["data"]["total"] == 2
+    assert set(exported(first)) == {"AUTUMN-JPY"}
     for invalid_project in ("0", "-1"):
         response = client.get(PATH + "export", headers=finance,
                               params={"view": "paid", "projectId": invalid_project})

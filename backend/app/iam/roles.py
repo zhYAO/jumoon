@@ -27,7 +27,7 @@ def role_summary(row):
 
 
 @router.get("/page", dependencies=[Depends(directory_reader)])
-def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=2147483647)] = 1,
+def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=10000)] = 1,
          pageSize: Annotated[int, Query(ge=1, le=100)] = 20, name: Annotated[str, Query(max_length=128)] = "",
          code: Annotated[str, Query(max_length=128)] = "", status: Annotated[int | None, Query(ge=0, le=1)] = None,
          role_type: Annotated[int | None, Query(alias="type", ge=1, le=2)] = None):
