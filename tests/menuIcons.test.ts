@@ -1,5 +1,25 @@
+import { isValidElement } from 'react';
+import { BankOutlined, BarChartOutlined, SettingOutlined, UserOutlined, WalletOutlined } from '@ant-design/icons';
 import { describe, expect, it } from 'vitest';
 import { resolveMenuIconName } from '@/shared/icons/menuIcons';
+import { renderMenuIcon } from '@/shared/icons/renderMenuIcon';
+
+describe('renderMenuIcon', () => {
+  it.each(Object.entries({ BankOutlined, BarChartOutlined, SettingOutlined, UserOutlined, WalletOutlined }))(
+    '渲染 %s', (name, Icon) => {
+      const element = renderMenuIcon(name);
+      expect(isValidElement(element)).toBe(true);
+      expect(element?.type).toBe(Icon);
+    },
+  );
+
+  it('兼容别名，仅渲染侧栏使用的图标', () => {
+    expect(renderMenuIcon('finance')?.type).toBe(WalletOutlined);
+    for (const name of ['TeamOutlined', 'role', 'custom-icon', 'constructor', null]) {
+      expect(renderMenuIcon(name)).toBeUndefined();
+    }
+  });
+});
 
 describe('resolveMenuIconName', () => {
   it('空值返回空', () => {

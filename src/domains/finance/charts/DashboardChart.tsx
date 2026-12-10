@@ -7,7 +7,7 @@ function ChartUnavailable() {
 
 // A failed chunk must not take down the surrounding metrics and actions.
 const ChartRenderer = lazy(() =>
-  import('./ChartRenderer').catch(() => ({ default: ChartUnavailable })),
+  import(/* webpackChunkName: "finance-chart-renderer" */ './ChartRenderer').catch(() => ({ default: ChartUnavailable })),
 );
 
 type ChartProps = {

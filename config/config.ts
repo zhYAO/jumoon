@@ -3,6 +3,7 @@ import routes from './routes';
 import proxy from './proxy';
 
 export default defineConfig({
+  hash: true,
   antd: {},
   access: {},
   model: {},

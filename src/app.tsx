@@ -11,7 +11,7 @@ import { ConfigProvider, message } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import dayjs from 'dayjs';
 import 'dayjs/locale/zh-cn';
-import logo from '@/assets/logo.png';
+import logo from '@/assets/logo.webp';
 import { authService } from '@/domains/iam/services/authService';
 import type { PermissionInfo } from '@/domains/iam/types';
 import { t } from '@/shared/messages';
@@ -82,7 +82,7 @@ export const layout: RunTimeLayoutConfig = ({ initialState }) => {
       },
     },
 
-    logo: <img src={logo} alt="" />,
+    logo: <img src={logo} alt="" width={36} height={36} decoding="async" />,
     title: 'JUMOON',
     menu: {
       locale: false,

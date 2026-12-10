@@ -11,8 +11,7 @@ import styles from './index.less';
 const ExportDialog = lazy(() => import('./PaymentExcelDialog'));
 
 function preparePaymentsPage() {
-  // 浏览器空闲时预取明细页资源，金额和权限仍在实际打开时查询。
-  void import(/* webpackPrefetch: true, webpackChunkName: "p__Finance__PaymentsWorkspace" */ './PaymentsWorkspace').catch(() => {});
+  void import(/* webpackChunkName: "p__Finance__PaymentsWorkspace" */ './PaymentsWorkspace').catch(() => {});
 }
 
 export default function Dashboard() {

@@ -8,3 +8,8 @@ src/.umi-test
 *.log
 .DS_Store
 .env.local
+backend/
+docs/
+tests/
+logs/
+*.md
