@@ -14,14 +14,23 @@ app_password=$(openssl rand -hex 24)
 migration_password=$(openssl rand -hex 24)
 export MIGRATE_DATABASE_URL="postgresql+psycopg://jumoon_migrate:$migration_password@db/jumoon"
 export DATABASE_URL="postgresql+psycopg://jumoon_app:$app_password@db/jumoon"
-# .env.uat.example 自带 COMPOSE_PROJECT_NAME 与占位连接串，会覆盖上面的隔离项目名和随机密码
+# .env.uat.example 自带 UAT 项目名、占位连接串、真实域名与证书路径，
+# 作为 --env-file 传入会覆盖本脚本导出的隔离值，必须整体剔除后重新写入。
 smoke_env="$RUNNER_TEMP/smoke.env"
-grep -vE '^(COMPOSE_PROJECT_NAME|POSTGRES_PASSWORD|DATABASE_URL|MIGRATE_DATABASE_URL)=' .env.uat.example > "$smoke_env"
+grep -vE '^(COMPOSE_PROJECT_NAME|POSTGRES_PASSWORD|DATABASE_URL|MIGRATE_DATABASE_URL|PRIMARY_DOMAIN|SERVER_NAME|APP_ORIGIN|CERT_DIR|CERTBOT_WEBROOT|SSL_CERT_PATH|SSL_KEY_PATH)=' \
+  .env.uat.example > "$smoke_env"
 {
   printf 'COMPOSE_PROJECT_NAME=%s\n' "$COMPOSE_PROJECT_NAME"
   printf 'POSTGRES_PASSWORD=%s\n' "$POSTGRES_PASSWORD"
   printf 'DATABASE_URL=%s\n' "$DATABASE_URL"
   printf 'MIGRATE_DATABASE_URL=%s\n' "$MIGRATE_DATABASE_URL"
+  printf 'PRIMARY_DOMAIN=%s\n' "$PRIMARY_DOMAIN"
+  printf 'SERVER_NAME=%s\n' "$SERVER_NAME"
+  printf 'APP_ORIGIN=%s\n' "$APP_ORIGIN"
+  printf 'CERT_DIR=%s\n' "$CERT_DIR"
+  printf 'CERTBOT_WEBROOT=%s\n' "$CERTBOT_WEBROOT"
+  printf 'SSL_CERT_PATH=%s\n' "$SSL_CERT_PATH"
+  printf 'SSL_KEY_PATH=%s\n' "$SSL_KEY_PATH"
 } >> "$smoke_env"
 dc() { docker compose --env-file "$smoke_env" "$@"; }
 trap 'dc --profile migrate down -v' EXIT
