@@ -14,10 +14,15 @@ app_password=$(openssl rand -hex 24)
 migration_password=$(openssl rand -hex 24)
 export MIGRATE_DATABASE_URL="postgresql+psycopg://jumoon_migrate:$migration_password@db/jumoon"
 export DATABASE_URL="postgresql+psycopg://jumoon_app:$app_password@db/jumoon"
-# .env.uat.example 自带 COMPOSE_PROJECT_NAME=jumoon-uat，会覆盖上面的隔离项目名并让 deploy.sh 拒绝执行
+# .env.uat.example 自带 COMPOSE_PROJECT_NAME 与占位连接串，会覆盖上面的隔离项目名和随机密码
 smoke_env="$RUNNER_TEMP/smoke.env"
-grep -v '^COMPOSE_PROJECT_NAME=' .env.uat.example > "$smoke_env"
-printf 'COMPOSE_PROJECT_NAME=%s\n' "$COMPOSE_PROJECT_NAME" >> "$smoke_env"
+grep -vE '^(COMPOSE_PROJECT_NAME|POSTGRES_PASSWORD|DATABASE_URL|MIGRATE_DATABASE_URL)=' .env.uat.example > "$smoke_env"
+{
+  printf 'COMPOSE_PROJECT_NAME=%s\n' "$COMPOSE_PROJECT_NAME"
+  printf 'POSTGRES_PASSWORD=%s\n' "$POSTGRES_PASSWORD"
+  printf 'DATABASE_URL=%s\n' "$DATABASE_URL"
+  printf 'MIGRATE_DATABASE_URL=%s\n' "$MIGRATE_DATABASE_URL"
+} >> "$smoke_env"
 dc() { docker compose --env-file "$smoke_env" "$@"; }
 trap 'dc --profile migrate down -v' EXIT
 dc up -d --wait db
