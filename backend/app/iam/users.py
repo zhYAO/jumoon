@@ -7,13 +7,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.db import database
+from app.db import database, open_database
 from .accounts import reset_password, set_employee_enabled
 from .audit import record_employee_event, role_change_text
 from .permissions import authorized_employee, employee_access, has_permission
 from .scope import visible_employees
 from .auth import same_origin
-from .sessions import hasher
+from .sessions import hash_password
 
 router = APIRouter(prefix="/admin-api/system")
 
@@ -51,7 +51,7 @@ class QueryResult[T](TypedDict):
 
 
 def directory_reader(request: Request, db: Session = Depends(database)):
-    return authorized_employee(request, db, "system:user:query")
+    return authorized_employee(request, db, "system:user:query", "system:user:update")
 
 
 def account_creator(request: Request, db: Session = Depends(database)):
@@ -90,11 +90,11 @@ Remark = Annotated[str, Field(max_length=500)]
 RoleIds = Annotated[list[Annotated[int, Field(gt=0, strict=True)]], Field(min_length=1)]
 
 
-def assignable_role_ids(db: Session, selected: list[int]) -> list[int]:
+def assignable_role_ids(db: Session, selected: list[int], *, lock=True) -> list[int]:
     role_ids = sorted(set(selected))
     if len(role_ids) != len(selected):
         raise HTTPException(422, "请勿重复选择同一角色")
-    roles = db.execute(text("SELECT code, enabled FROM iam_role WHERE id=ANY(:ids) ORDER BY id FOR SHARE"),
+    roles = db.execute(text("SELECT code, enabled FROM iam_role WHERE id=ANY(:ids) ORDER BY id" + (" FOR SHARE" if lock else "")),
                        {"ids": role_ids}).all()
     if len(roles) != len(role_ids) or any(not role.enabled for role in roles):
         raise HTTPException(400, "所选角色不存在或已停用")
@@ -115,23 +115,27 @@ class CreateEmployee(BaseModel):
 
 
 @router.post("/user/create", dependencies=[Depends(same_origin)])
-def create_employee(data: CreateEmployee, request: Request, creator=Depends(account_creator),
-                    db: Session = Depends(database)) -> QueryResult[int]:
-    """Persist the account, all selected roles and audit event in one transaction."""
-    role_ids = assignable_role_ids(db, data.roleIds)
-    uid = db.scalar(text("""
-        INSERT INTO iam_user(email,nickname,password_hash,enabled,remark)
-        VALUES (:email,:nickname,:hash,:enabled,:remark)
-        ON CONFLICT (email) DO NOTHING RETURNING id
-    """), {"email": data.email, "nickname": data.nickname, "hash": hasher.hash(data.password),
-           "enabled": data.status == 0, "remark": data.remark})
-    if uid is None:
-        raise HTTPException(409, "工作邮箱已存在")
-    db.execute(text("INSERT INTO iam_user_role(user_id,role_id) VALUES (:uid,:rid)"),
-               [{"uid": uid, "rid": role_id} for role_id in role_ids])
-    record_employee_event(db, request, creator, uid, "system:user:create", "开通员工账号。")
-    db.commit()
-    return {"code": 0, "data": uid, "msg": ""}
+def create_employee(data: CreateEmployee, request: Request) -> QueryResult[int]:
+    with open_database(request) as db:
+        account_creator(request, db)
+        assignable_role_ids(db, data.roleIds, lock=False)
+    hashed = hash_password(data.password)
+    with open_database(request) as db:
+        creator = account_creator(request, db)
+        role_ids = assignable_role_ids(db, data.roleIds)
+        uid = db.scalar(text("""
+            INSERT INTO iam_user(email,nickname,password_hash,enabled,remark)
+            VALUES (:email,:nickname,:hash,:enabled,:remark)
+            ON CONFLICT (email) DO NOTHING RETURNING id
+        """), {"email": data.email, "nickname": data.nickname, "hash": hashed,
+               "enabled": data.status == 0, "remark": data.remark})
+        if uid is None:
+            raise HTTPException(409, "工作邮箱已存在")
+        db.execute(text("INSERT INTO iam_user_role(user_id,role_id) VALUES (:uid,:rid)"),
+                   [{"uid": uid, "rid": role_id} for role_id in role_ids])
+        record_employee_event(db, request, creator, uid, "system:user:create", "开通员工账号。")
+        db.commit()
+        return {"code": 0, "data": uid, "msg": ""}
 
 
 @router.get("/user/page")
@@ -195,14 +199,14 @@ class PasswordReset(BaseModel):
     password: str = Field(min_length=6, max_length=1024)
 
 
-def lock_managed_employee(db: Session, actor_id: int, target_id: int, *, allow_self: bool = False) -> int:
+def lock_managed_employee(db: Session, actor_id: int, target_id: int, *, allow_self: bool = False, lock=True) -> int:
     """Only profile edits may target the acting employee, including the sole super admin."""
     if actor_id == target_id and not allow_self:
         raise HTTPException(403, "无法在此操作自己的账号")
     target = db.scalar(text(visible_employees(include_self=allow_self) + """
         SELECT u.id FROM iam_user u JOIN visible_employee v ON v.id=u.id
-        WHERE u.id=:target AND u.deleted_at IS NULL FOR UPDATE OF u
-    """), {"uid": actor_id, "target": target_id})
+        WHERE u.id=:target AND u.deleted_at IS NULL
+    """ + (" FOR UPDATE OF u" if lock else "")), {"uid": actor_id, "target": target_id})
     if target is None:
         raise HTTPException(404, "员工不存在或不在可见范围内")
     if target != actor_id and db.scalar(text("""SELECT EXISTS (SELECT 1 FROM iam_user_role ur JOIN iam_role r
@@ -212,14 +216,19 @@ def lock_managed_employee(db: Session, actor_id: int, target_id: int, *, allow_s
 
 
 @router.put("/user/update-password")
-def update_password(data: PasswordReset, request: Request, db: Session = Depends(database)):
+def update_password(data: PasswordReset, request: Request):
     same_origin(request)
-    user = employee_access(request, db, "system:user:update-password")
-    target = lock_managed_employee(db, user.id, data.id)
-    reset_password(db, target, data.password)
-    record_employee_event(db, request, user, target, "system:user:update-password", "重置密码并撤销已有会话。")
-    db.commit()
-    return {"code": 0, "data": True, "msg": ""}
+    with open_database(request) as db:
+        user = employee_access(request, db, "system:user:update-password")
+        lock_managed_employee(db, user.id, data.id, lock=False)
+    hashed = hash_password(data.password)
+    with open_database(request) as db:
+        user = employee_access(request, db, "system:user:update-password")
+        target = lock_managed_employee(db, user.id, data.id)
+        reset_password(db, target, data.password, password_hash=hashed)
+        record_employee_event(db, request, user, target, "system:user:update-password", "重置密码并撤销已有会话。")
+        db.commit()
+        return {"code": 0, "data": True, "msg": ""}
 
 
 class EmployeeStatus(BaseModel):

@@ -7,8 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import database
-from .permissions import AUDIT_QUERY, permission_info
-from .sessions import authenticate
+from .permissions import AUDIT_QUERY, authorized_employee
 
 router = APIRouter(prefix="/admin-api/system/operate-log")
 ACTIONS = {"system:user:create": "新建用户", "system:user:delete": "删除用户", "system:user:update": "编辑用户",
@@ -30,9 +29,7 @@ MODULE_QUERIES = {"user": f"SELECT {USER_COLUMNS} {USER_SOURCE} WHERE l.created_
 
 
 def audit_reader(request: Request, db: Session = Depends(database)):
-    user = authenticate(db, request.headers.get("authorization", ""))
-    if AUDIT_QUERY not in permission_info(db, user)["permissions"]:
-        raise HTTPException(403, "仅超级管理员和管理员可以查看操作日志")
+    authorized_employee(request, db, AUDIT_QUERY, require_menu=True, denied="仅超级管理员和管理员可以查看操作日志")
 
 
 def event(row):

@@ -48,11 +48,12 @@ def template(request:Request):
 def export(request:Request,view:Literal["mine","queue","all","paid"],projectId:PROJECT=None,currency:str="",
            state:str="",method:str="",keyword:Annotated[str,Query(max_length=160)]="",paidOn:date|None=None):
     with excel_slot(), open_database(request) as db:
+        db.execute(text("SET LOCAL statement_timeout = '60s'"))
         return export_workbook(request, db, view, projectId, currency, state, method, keyword, paidOn)
 
 
 def export_workbook(request, db, view, projectId, currency, state, method, keyword, paidOn):
-    actor,info=authorized_employee(request,db,EXPORT)
+    actor,info=authorized_employee(request,db,EXPORT,REVIEW)
     review=has_permission(info,REVIEW)
     if view=="queue" and not review:
         raise HTTPException(403,"无权导出财务待办")
@@ -156,6 +157,7 @@ def process(db,actor,file,selected=None,expected_sha=None,expected_attribution=N
         raise HTTPException(409, "文件内容已变化，请重新预览并校验")
     sheet,source=rows_from_upload(file)
     if selected is not None:
+        db.execute(text("SET LOCAL statement_timeout = '60s'"))
         db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('finance excel import',0))"))
     project_ids=defaultdict(list)
     for pid,name in db.execute(text("SELECT id,name FROM finance_project")):

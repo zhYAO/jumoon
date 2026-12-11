@@ -21,8 +21,19 @@ export function isApiError(e: unknown): e is ApiError {
   return Boolean(e && typeof e === 'object' && (e as { name?: string }).name === 'ApiError');
 }
 
+export function isAbortError(error: unknown): boolean {
+  const value = error as { name?: string; code?: string } | null;
+  return value?.name === 'AbortError' || value?.code === 'ERR_CANCELED';
+}
+
+function checkCancellation(signal?: AbortSignal, error?: unknown) {
+  if (isAbortError(error)) throw error;
+  if (signal?.aborted) throw new DOMException('请求已取消', 'AbortError');
+}
+
 type RequestOptions = Record<string, any> & {
   /** 背景请求失败时不弹提示（由调用方自己处理） */
+  signal?: AbortSignal;
   skipErrorToast?: boolean;
 };
 
@@ -59,6 +70,7 @@ async function attempt<T>(
     const res = await call<T>(url, options);
     return { res, unauthorized: res?.code === UNAUTHORIZED_CODE };
   } catch (e: any) {
+    checkCancellation(options?.signal, e);
     if (e?.response?.status === UNAUTHORIZED_CODE) {
       return { unauthorized: true, res: e.response.data };
     }
@@ -77,12 +89,14 @@ async function attempt<T>(
  */
 export async function apiRequest<T>(url: string, options?: RequestOptions): Promise<T> {
   const { skipErrorToast, ...rest } = options || {};
-  return withSessionRetry(url, () => attempt<T>(url, rest, skipErrorToast), skipErrorToast);
+  return withSessionRetry(url, () => attempt<T>(url, rest, skipErrorToast), skipErrorToast, rest.signal);
 }
 
-async function withSessionRetry<T>(url: string, send: () => Promise<Attempt<T>>, skipErrorToast?: boolean): Promise<T> {
+async function withSessionRetry<T>(url: string, send: () => Promise<Attempt<T>>, skipErrorToast?: boolean, signal?: AbortSignal): Promise<T> {
   const sessionId = getSession()?.sessionId;
+  checkCancellation(signal);
   const first = await send();
+  checkCancellation(signal);
   if (!first.unauthorized) {
     return unwrap<T>(first.res, skipErrorToast);
   }
@@ -91,8 +105,14 @@ async function withSessionRetry<T>(url: string, send: () => Promise<Attempt<T>>,
   if (AUTH_FREE_URLS.includes(url) || sessionId !== getSession()?.sessionId) {
     throw new ApiError(reason, UNAUTHORIZED_CODE);
   }
-  if (sessionId && await refreshAccessToken() && sessionId === getSession()?.sessionId) {
+  const refreshed = sessionId && await refreshAccessToken().catch(error => {
+    checkCancellation(signal, error);
+    throw error;
+  });
+  checkCancellation(signal);
+  if (refreshed && sessionId === getSession()?.sessionId) {
     const retry = await send();
+    checkCancellation(signal);
     if (!retry.unauthorized) {
       return unwrap<T>(retry.res, skipErrorToast);
     }
@@ -113,7 +133,7 @@ function downloadName(header: string) {
   return plain?.[1] || plain?.[2]?.trim() || 'download';
 }
 
-export function apiBlobRequest(url: string, options: { params?: Record<string, unknown>; skipErrorToast?: boolean } = {}) {
+export function apiBlobRequest(url: string, options: { signal?: AbortSignal; params?: Record<string, unknown>; skipErrorToast?: boolean } = {}) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(options.params || {})) {
     if (value != null) query.set(key, String(value));
@@ -123,27 +143,31 @@ export function apiBlobRequest(url: string, options: { params?: Record<string, u
     let response: Response;
     try {
       response = await fetch(query.size ? url + '?' + query : url, {
-        credentials: 'same-origin', headers: token ? { Authorization: 'Bearer ' + token } : {},
+        signal: options.signal, credentials: 'same-origin', headers: token ? { Authorization: 'Bearer ' + token } : {},
       });
-    } catch {
+    } catch (error) {
+      checkCancellation(options.signal, error);
       return fail({ code: -1, data: null, msg: t('common.networkError') }, options.skipErrorToast);
     }
     if (!response.ok) {
-      const error = await response.json().catch(() => null);
+      const error = await response.json().catch(cause => {
+        checkCancellation(options.signal, cause);
+        return null;
+      });
       return { unauthorized: response.status === 401, res: {
         code: error?.code ?? response.status, msg: error?.msg || t('common.requestFailed'), data: null,
       } };
     }
     const data = { blob: await response.blob(), name: downloadName(response.headers.get('Content-Disposition') || '') };
     return { unauthorized: false, res: { code: 0, data, msg: '' } };
-  }, options.skipErrorToast);
+  }, options.skipErrorToast, options.signal);
 }
 
 function bindUnhandledRejectionGuard() {
   const w = typeof window === 'undefined' ? undefined : (window as any);
   if (!w?.addEventListener) return;
   const handler = (event: PromiseRejectionEvent) => {
-    if (!isApiError(event.reason)) return;
+    if (!isApiError(event.reason) && !isAbortError(event.reason)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   };

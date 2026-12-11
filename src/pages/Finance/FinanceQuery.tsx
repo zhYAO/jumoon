@@ -2,25 +2,26 @@ import { Alert, Button, Select, Space, Spin } from 'antd';
 import { history, useLocation } from '@umijs/max';
 import { useEffect, useState, type ReactNode } from 'react';
 import { paidKeywordMaxLength, type Catalog, type PaidQuery } from '@/domains/finance/queries';
-import { isApiError } from '@/shared/api/client';
+import { isApiError, isAbortError } from '@/shared/api/client';
 import styles from './index.less';
 
-export function useFinanceQuery<T extends Catalog>(read: (params: PaidQuery) => Promise<T>, view?: 'paid') {
+export function useFinanceQuery<T extends Catalog>(read: (params: PaidQuery, signal: AbortSignal) => Promise<T>, view?: 'paid') {
   const location = useLocation();
   const [attempt, setAttempt] = useState(0);
   const key = location.pathname + location.search + '#' + attempt;
   const [result, setResult] = useState<{ key: string; data?: T; lastData?: T; error?: { message: string; code?: number } }>();
   const params = new URLSearchParams(location.search);
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     const filters = Object.fromEntries(new URLSearchParams(location.search));
-    read(filters).then(data => {
-      if (active) setResult({ key, data, lastData: data });
+    read(filters, controller.signal).then(data => {
+      if (!controller.signal.aborted) setResult({ key, data, lastData: data });
     }).catch((err: unknown) => {
+      if (isAbortError(err)) return;
       const error = { message: err instanceof Error ? err.message : '查询失败', code: isApiError(err) ? err.code : undefined };
-      if (active) setResult(previous => ({ key, error, lastData: previous?.lastData }));
+      if (!controller.signal.aborted) setResult(previous => ({ key, error, lastData: previous?.lastData }));
     });
-    return () => { active = false; };
+    return () => controller.abort();
   }, [key, location.search, read]);
 
   function change(values: Record<string, string | number | null>, reset = false) {

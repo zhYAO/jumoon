@@ -2,7 +2,7 @@ from fastapi import HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from .sessions import authenticate
+from .sessions import digest
 
 
 AUDIT_QUERY = "system:operate-log:query"
@@ -68,11 +68,39 @@ def has_permission(info, permission: str) -> bool:
     return info["isSuperAdmin"] or permission in info["permissions"]
 
 
-def authorized_employee(request: Request, db: Session, permission: str):
-    user = authenticate(db, request.headers.get("authorization", ""))
-    info = permission_info(db, user)
-    if not has_permission(info, permission):
-        raise HTTPException(403, "无权执行此操作")
+def authorized_employee(request: Request, db: Session, permission: str, *additional: str,
+                        require_menu=False, denied="无权执行此操作"):
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    user = db.execute(text("""
+        WITH RECURSIVE employee AS (
+            SELECT u.*, s.id AS session_id FROM iam_access a
+            JOIN iam_session s ON s.id=a.session_id JOIN iam_user u ON u.id=s.user_id
+            WHERE a.digest=:digest AND a.expires_at>now() AND s.expires_at>now()
+              AND u.enabled AND u.deleted_at IS NULL
+        ), membership AS (
+            SELECT r.id,r.code FROM employee e JOIN iam_user_role ur ON ur.user_id=e.id
+            JOIN iam_role r ON r.id=ur.role_id WHERE r.enabled
+        ), active AS (
+            SELECT id,permission FROM iam_menu WHERE parent_id IS NULL AND enabled
+            UNION ALL
+            SELECT m.id,m.permission FROM iam_menu m JOIN active p ON p.id=m.parent_id WHERE m.enabled
+        )
+        SELECT e.*, ARRAY(SELECT code FROM membership ORDER BY code) AS roles,
+            ARRAY(SELECT DISTINCT a.permission FROM active a WHERE a.permission=ANY(:requested)
+                AND (EXISTS (SELECT 1 FROM membership WHERE code='super_admin') OR EXISTS (
+                    SELECT 1 FROM membership r JOIN iam_role_menu rm ON rm.role_id=r.id WHERE rm.menu_id=a.id))
+                AND (a.permission NOT IN (:audit,:role) OR EXISTS (
+                    SELECT 1 FROM membership WHERE code IN ('manager','super_admin')))) AS permissions
+        FROM employee e
+    """), {"digest": digest(token) if scheme.lower() == "bearer" and token else None,
+           "requested": [permission, *additional], "audit": AUDIT_QUERY, "role": ROLE_QUERY}).one_or_none()
+    if user is None:
+        raise HTTPException(401, "登录已过期，请重新登录")
+    if user.must_change_password:
+        raise HTTPException(403, "请先修改临时密码")
+    info = {"roles": user.roles, "permissions": user.permissions, "isSuperAdmin": "super_admin" in user.roles}
+    if permission not in user.permissions and (require_menu or not info["isSuperAdmin"]):
+        raise HTTPException(403, denied)
     return user, info
 
 

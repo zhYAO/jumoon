@@ -4,6 +4,7 @@ import { message } from 'antd';
 import { authService } from '../services/authService';
 import type { LoginPayload, TokenPayload } from '../types';
 import { clearTokens, setSession } from '@/shared/utils/storage';
+import { readyState } from '../utils/staffMenus';
 import { withSessionLock } from '@/shared/api/authSession';
 import { t } from '@/shared/messages';
 
@@ -26,11 +27,14 @@ export function useAuth() {
     try {
       const tokens = await withSessionLock(async () => {
         const next = await issue();
-        setSession(next);
+        const { permissionInfo, ...session } = next;
+        setSession(session);
         notifySessionChange();
         return next;
       });
-      await refresh();
+      const info = tokens.permissionInfo;
+      if (!tokens.mustChangePassword && info) await setInitialState(readyState(info));
+      else await refresh();
       history.replace(tokens.mustChangePassword ? '/change-password' : '/');
     } finally {
       setLoading(false);

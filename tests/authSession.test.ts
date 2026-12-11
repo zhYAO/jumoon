@@ -2,21 +2,29 @@
  * 登录会话的关键行为：静默续期、并发合并、失败回登录页。
  * 这里连着真实的 authSession 一起测，只替换 umi 的 request/history 与全局 fetch。
  */
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { message } from 'antd';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const model = { setInitialState: vi.fn(), refresh: vi.fn() };
 const request = vi.fn();
 const historyReplace = vi.fn();
 
 vi.mock('@umijs/max', () => ({
+  useModel: () => model,
   request: (...args: any[]) => request(...args),
   history: { replace: (...args: any[]) => historyReplace(...args) },
 }));
+
+vi.mock('@/domains/iam/components/StaffGate', () => ({ default: () => null }));
+vi.mock('@/domains/iam/components/StaffAccountMenu', () => ({ StaffAccountMenu: () => null }));
 
 vi.mock('antd', () => ({
   message: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
 
-import { apiBlobRequest, apiRequest, isApiError } from '@/shared/api/client';
+import { apiBlobRequest, apiRequest, isApiError, isAbortError } from '@/shared/api/client';
 import { clearTokens, getAccessToken, setSession, takeLogoutReason } from '@/shared/utils/storage';
 
 const URL = '/admin-api/system/user/page';
@@ -256,5 +264,69 @@ describe('二进制下载', () => {
     expect(JSON.parse(options.data.get('payload'))).toEqual({ action:'pay',version:2,requestId:'key' });
     await paymentExcel.confirm(receipt,[2,3],'hash','checksum');
     expect(request.mock.calls[1][1].data.getAll('rows')).toEqual(['[2,3]']);
+  });
+});
+
+
+describe('内联权限与取消', () => {
+  const info = { roles: [], permissions: [], isSuperAdmin: false, user: { nickname: '员工' }, menus: [] };
+  const payload = { accessToken: 'new', expiresTime: '', sessionId: 'test-session', permissionInfo: info };
+
+  it('权限只由匹配的会话消费一次，退出时清除', async () => {
+    const { refreshAccessToken, consumeInlinePermissionInfo } = await import('@/shared/api/authSession');
+    mockRefreshResponse(okBody(payload));
+    await refreshAccessToken();
+    expect(consumeInlinePermissionInfo('other')).toBeUndefined();
+    expect(consumeInlinePermissionInfo(payload.sessionId)).toEqual(info);
+    expect(consumeInlinePermissionInfo(payload.sessionId)).toBeUndefined();
+    await refreshAccessToken();
+    clearTokens();
+    expect(consumeInlinePermissionInfo(payload.sessionId)).toBeUndefined();
+  });
+
+  it('刷新恢复只请求 refresh-token', async () => {
+    vi.stubGlobal('document', { documentElement: {} });
+    try {
+      const { getInitialState } = await import('@/app');
+      clearTokens();
+      const fetch = mockRefreshResponse(okBody(payload));
+      expect(await getInitialState()).toMatchObject({ status: 'ready', permissionInfo: info });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch.mock.calls[0][0]).toBe('/admin-api/system/auth/refresh-token');
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('登录直接写入菜单，仅请求 login', async () => {
+    const { useAuth } = await import('@/domains/iam/hooks/useAuth');
+    let login!: ReturnType<typeof useAuth>['login'];
+    function Capture() { login = useAuth().login; return null; }
+    renderToStaticMarkup(createElement(Capture));
+    request.mockResolvedValue(okBody(payload));
+    await login({ email: 'staff', password: 'password' });
+    expect(model.setInitialState).toHaveBeenCalledWith(expect.objectContaining({ status: 'ready', permissionInfo: info }));
+    expect(model.refresh).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0]).toBe(LOGIN_URL);
+  });
+
+  it.each(['axios', 'fetch', 'signal'])('取消 %s 不提示、不续期、不跳登录', async mode => {
+    const controller = new AbortController();
+    const fetch = mockRefreshResponse(okBody({}));
+    vi.mocked(message.error).mockClear();
+    if (mode === 'signal') {
+      request.mockImplementation(async () => { controller.abort(); return errBody(401, '过期'); });
+    } else if (mode === 'axios') {
+      request.mockRejectedValue({ code: 'ERR_CANCELED', response: { status: 401 } });
+    } else {
+      fetch.mockRejectedValue(new DOMException('取消', 'AbortError'));
+    }
+    const send = mode === 'fetch' ? apiBlobRequest : apiRequest;
+    await expect(send(URL, { signal: controller.signal })).rejects.toSatisfy(isAbortError);
+    expect(fetch).toHaveBeenCalledTimes(mode === 'fetch' ? 1 : 0);
+    expect(message.error).not.toHaveBeenCalled();
+    expect(historyReplace).not.toHaveBeenCalled();
   });
 });

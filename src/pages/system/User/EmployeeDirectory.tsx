@@ -46,6 +46,10 @@ const employeeDirectoryTheme: ThemeConfig = {
   token: { ...listPageTheme.token, colorText: '#253047' },
 };
 
+function readRoles(silent: boolean, signal: AbortSignal) {
+  return roleService.listAllSimple(silent, false, 'create', signal);
+}
+
 export default function EmployeeDirectory() {
   const [form] = Form.useForm<Filters>();
   const access = useAccess();
@@ -58,7 +62,7 @@ export default function EmployeeDirectory() {
   const { loading: saving, run } = useAsyncAction();
   const [query, setQuery] = useState<UserPageQuery & { pageNo: number; pageSize: number }>({ pageNo: 1, pageSize: DEFAULT_PAGE_SIZE });
   const [state, setState] = useState<DirectoryState>({ status: 'loading' });
-  const { result: roles, retry: retryRoles } = useReadQuery(roleService.listAllSimple, true);
+  const { result: roles, retry: retryRoles } = useReadQuery(readRoles, true);
 
   useEffect(() => {
     // Discard a late response when filters change or the employee leaves the page.

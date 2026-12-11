@@ -15,13 +15,13 @@ export type OperateLogPageQuery = PageQuery & {
 };
 
 export const operateLogService = {
-  page(params: OperateLogPageQuery) {
+  page(params: OperateLogPageQuery, signal?: AbortSignal) {
     return apiRequest<PageResult<SysOperateLog>>(`${BASE}/page`, {
-      method: 'GET', params: { ...params, includePayment: !params.module }, skipErrorToast: true,
+      method: 'GET', signal, params: { ...params, includePayment: !params.module }, skipErrorToast: true,
     });
   },
-  get({ id, moduleCode }: Pick<SysOperateLog, 'id' | 'moduleCode'>) {
+  get({ id, moduleCode }: Pick<SysOperateLog, 'id' | 'moduleCode'>, signal?: AbortSignal) {
     const params = moduleCode === 'payment' ? { id, module: moduleCode } : { id };
-    return apiRequest<SysOperateLog>(`${BASE}/get`, { method: 'GET', params, skipErrorToast: true });
+    return apiRequest<SysOperateLog>(`${BASE}/get`, { method: 'GET', signal, params, skipErrorToast: true });
   },
 };

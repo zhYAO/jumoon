@@ -16,6 +16,16 @@ export async function withSessionLock<T>(work: () => Promise<T>): Promise<T> {
   return await (globalThis.navigator?.locks?.request('jumoon.auth', work) ?? work());
 }
 
+// The current in-memory token payload owns this one-shot snapshot. Replacing or
+// clearing the session also discards any unconsumed permissions.
+export function consumeInlinePermissionInfo(sessionId?: string) {
+  const session = getSession();
+  if (!session || session.sessionId !== sessionId) return undefined;
+  const info = session.permissionInfo;
+  delete session.permissionInfo;
+  return info;
+}
+
 let refreshing: Promise<boolean> | null = null;
 export function refreshAccessToken(): Promise<boolean> {
   if (refreshing) return refreshing;
@@ -35,7 +45,7 @@ export function refreshAccessToken(): Promise<boolean> {
     }
     if (getSession() !== previous) return false;
     if (previous && body.data.sessionId !== previous.sessionId) return false;
-    setSession(body.data);
+    setSession({ ...body.data });
     return true;
   }).finally(() => {
     refreshing = null;

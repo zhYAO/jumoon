@@ -10,6 +10,15 @@ from app.iam.sessions import hasher
 from app.main import app
 
 
+@pytest.fixture(autouse=True)
+def isolated_login_failures(monkeypatch):
+    from collections import deque
+    from app.iam import auth
+
+    monkeypatch.setattr(auth, "_failures", deque())
+    monkeypatch.setattr(auth, "_counts", {})
+
+
 @pytest.fixture
 def employee(monkeypatch):
     origin = "https://staff.test"

@@ -6,18 +6,15 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import database
-from .permissions import ROLE_QUERY, granted_items, permission_info
+from .permissions import ROLE_QUERY, granted_items, authorized_employee
 from .scope import PAYMENT_SCOPE
-from .sessions import authenticate
 
 router = APIRouter(prefix="/admin-api/system/role")
 COLUMNS = "id,coalesce(name,code) AS name,code,builtin,sort,enabled,data_scope,remark"
 
 
 def directory_reader(request: Request, db: Session = Depends(database)):
-    actor = authenticate(db, request.headers.get("authorization", ""))
-    if ROLE_QUERY not in permission_info(db, actor)["permissions"]:
-        raise HTTPException(403, "无权查看角色管理")
+    authorized_employee(request, db, ROLE_QUERY, require_menu=True, denied="无权查看角色管理")
 
 
 def role_summary(row):

@@ -37,7 +37,7 @@ def request_scope(db, uid):
 
 
 def reading_params(request, db):
-    user,info = authorized_employee(request, db, "finance:paid:query")
+    user,info = authorized_employee(request, db, "finance:paid:query", REVIEW)
     return {"uid":user.id,"review":has_permission(info,REVIEW)}
 
 

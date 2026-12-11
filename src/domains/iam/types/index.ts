@@ -39,6 +39,7 @@ export type LoginPayload = {
 };
 
 export type TokenPayload = {
+  permissionInfo?: PermissionInfo;
   accessToken: string;
   sessionId: string;
   expiresTime: string;

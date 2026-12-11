@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { SidebarIcon } from '@/shared/icons/SidebarIcon';
-import type { MenuNode } from '../types';
+import type { MenuNode, PermissionInfo } from '../types';
 import type { MenuDataItem } from '@ant-design/pro-components';
 import { renderMenuIcon } from '@/shared/icons/renderMenuIcon';
 import { joinMenuPath } from '@/shared/icons/menuIcons';
@@ -14,6 +14,15 @@ export function staffMenus(nodes: MenuNode[], opened = openRoutes, parent = ''):
     const children = staffMenus(node.children ?? [], opened, path);
     return children.length || opened.has(path) ? [{ ...node, path, children }] : [];
   });
+}
+
+export function readyState(info: PermissionInfo) {
+  return {
+    status: 'ready' as const,
+    currentUser: info.user,
+    name: info.user.nickname || info.user.email,
+    permissionInfo: { ...info, menus: staffMenus(info.menus) },
+  };
 }
 
 export function pagePaths(nodes: MenuNode[]): string[] {

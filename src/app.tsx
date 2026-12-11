@@ -1,9 +1,10 @@
 import { SidebarIcon } from '@/shared/icons/SidebarIcon';
-import { isApiError } from '@/shared/api/client';
+import { isAbortError, isApiError } from '@/shared/api/client';
 import { StaffAccountMenu } from '@/domains/iam/components/StaffAccountMenu';
 import { observeSessionChange } from '@/domains/iam/hooks/useAuth';
 import StaffGate from '@/domains/iam/components/StaffGate';
-import { staffMenus, layoutMenus } from '@/domains/iam/utils/staffMenus';
+import { ErrorBoundary } from '@/shared/components/ErrorBoundary';
+import { readyState, layoutMenus } from '@/domains/iam/utils/staffMenus';
 import type { RequestConfig, RunTimeLayoutConfig } from '@umijs/max';
 import { Link, history } from '@umijs/max';
 import type { ReactNode } from 'react';
@@ -15,7 +16,7 @@ import logo from '@/assets/logo.webp';
 import { authService } from '@/domains/iam/services/authService';
 import type { PermissionInfo } from '@/domains/iam/types';
 import { t } from '@/shared/messages';
-import { refreshAccessToken, redirectToLogin } from '@/shared/api/authSession';
+import { consumeInlinePermissionInfo, refreshAccessToken, redirectToLogin } from '@/shared/api/authSession';
 import { clearTokens, getAccessToken, getSession } from '@/shared/utils/storage';
 import { appTheme } from '@/shared/theme';
 
@@ -23,7 +24,7 @@ document.documentElement.lang = 'zh-CN';
 dayjs.locale('zh-cn');
 
 export function rootContainer(children: ReactNode) {
-  return <ConfigProvider locale={zhCN} theme={appTheme}>{children}</ConfigProvider>;
+  return <ConfigProvider locale={zhCN} theme={appTheme}><ErrorBoundary>{children}</ErrorBoundary></ConfigProvider>;
 }
 
 window.addEventListener('storage', observeSessionChange);
@@ -46,14 +47,9 @@ export async function getInitialState(): Promise<InitialStateType> {
     }
     if (getSession()?.mustChangePassword) return { status: 'restricted' };
     const sessionId = getSession()?.sessionId;
-    const info = await authService.getPermissionInfo();
+    const info = consumeInlinePermissionInfo(sessionId) ?? await authService.getPermissionInfo();
     if (sessionId !== getSession()?.sessionId) return { status: 'guest' };
-    return {
-      status: 'ready',
-      currentUser: info.user,
-      name: info.user.nickname || info.user.email,
-      permissionInfo: { ...info, menus: staffMenus(info.menus) },
-    };
+    return readyState(info);
   } catch (error) {
     if (isApiError(error) && error.code === 401 && !getSession()) return { status: 'guest' };
     return { status: 'failed' };
@@ -141,7 +137,7 @@ export const request: RequestConfig = {
   ],
   errorConfig: {
     errorHandler(error: any, options) {
-      if (options?.skipErrorHandler) return;
+      if (options?.skipErrorHandler || isAbortError(error)) return;
       const msg = error?.response?.data?.msg || error?.message || t('common.networkError');
       if (error?.response?.status === 401) {
         redirectToLogin();

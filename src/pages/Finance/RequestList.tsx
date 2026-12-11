@@ -1,7 +1,7 @@
 import { PlusOutlined } from '@ant-design/icons';
 import { useAccess, useModel } from '@umijs/max';
 import { Alert, Button, Select, Space, Tag } from 'antd';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { requests, methods, states, type Filters, type RequestRow, type View } from '@/domains/finance/requests';
 import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
@@ -16,8 +16,8 @@ const ExistingPayment = lazy(() => import('./PaymentDialog').then(module => ({ d
 const NewPayment = lazy(() => import('./PaymentDialog').then(module => ({ default:module.NewPayment })));
 type Target = { id: number; mode: Exclude<DialogMode,'create'> };
 
-async function readPage(filters: Filters) {
-  return { filters, page: await requests.page(filters) };
+async function readPage(filters: Filters, signal?: AbortSignal) {
+  return { filters, page: await requests.page(filters, signal) };
 }
 
 export default function RequestList({ view }: { view: View }) {
@@ -31,14 +31,17 @@ export default function RequestList({ view }: { view: View }) {
   const { result,retry } = useReadQuery(readPage,filters);
   const data = 'data' in result && result.data.filters === filters ? result.data.page : undefined;
   const [lastProjects,setLastProjects] = useState(data?.projects);
-  if (data?.projects != null && lastProjects !== data.projects) setLastProjects(data.projects);
+  useEffect(() => {
+    if (data?.projects != null) setLastProjects(data.projects);
+  }, [data?.projects]);
   const cachedProjects = data?.projects ?? lastProjects;
   const projects = cachedProjects ?? [];
   const includeProjects = cachedProjects == null;
-  if (data) {
+  useEffect(() => {
+    if (!data) return;
     const lastPage = Math.max(1, Math.ceil(data.total / DEFAULT_PAGE_SIZE));
     if (filters.pageNo > lastPage) setFilters({ ...filters, pageNo: lastPage, includeProjects });
-  }
+  }, [data, filters, includeProjects]);
   function filter(values: Partial<Filters>) { setFilters(prev => ({ ...prev,pageNo:1,includeProjects,...values })); }
   function close() { setTarget(undefined); setCreating(false); }
   function saved() { close(); retry(); }

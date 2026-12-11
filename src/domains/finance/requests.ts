@@ -26,8 +26,8 @@ export type Action = 'withdraw' | 'resubmit' | 'return' | 'approve' | 'pay';
 export type ActionBody = { action: Action; version: number; reason?: string; payment?: PaymentFields; paidAt?: string; receipt?: File };
 const path = '/admin-api/finance/requests';
 export const requests = {
-  page: (params: Filters) => apiRequest<{ list: RequestRow[]; total: number; projects?: ProjectOption[] | null }>(path + '/page', { params, skipErrorToast: true }),
-  detail: (id: number) => apiRequest<RequestDetail>(path + '/' + id, { skipErrorToast: true }),
+  page: (params: Filters, signal?: AbortSignal) => apiRequest<{ list: RequestRow[]; total: number; projects?: ProjectOption[] | null }>(path + '/page', { signal, params, skipErrorToast: true }),
+  detail: (id: number, signal?: AbortSignal) => apiRequest<RequestDetail>(path + '/' + id, { signal, skipErrorToast: true }),
   create: ({ attachment, ...fields }: PaymentFields, requestId: string) => {
     const data = new FormData();
     data.set('payload', JSON.stringify({ ...fields, requestId }));

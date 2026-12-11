@@ -21,6 +21,6 @@ export type Payment = {
 type PaidPage = Catalog & { methods: string[]; list: Payment[]; total: number };
 
 export const financeQueries = {
-  summary: (params: Selection) => apiRequest<Summary>('/admin-api/finance/summary', { params, skipErrorToast: true }),
-  payments: (params: PaidQuery) => apiRequest<PaidPage>('/admin-api/finance/paid-page', { params, skipErrorToast: true }),
+  summary: (params: Selection, signal?: AbortSignal) => apiRequest<Summary>('/admin-api/finance/summary', { signal, params, skipErrorToast: true }),
+  payments: (params: PaidQuery, signal?: AbortSignal) => apiRequest<PaidPage>('/admin-api/finance/paid-page', { signal, params, skipErrorToast: true }),
 };

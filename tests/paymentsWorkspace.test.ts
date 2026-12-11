@@ -68,8 +68,9 @@ it.each([null, undefined])('翻页复用项目选项，兼容 projects=%s', miss
   const projects = [{ id: 7, name: '夏季' }];
   const page = vi.spyOn(requests, 'page').mockResolvedValue({ list: [], total: 21 });
   // SSR has no effects. Supply the two completed reads while exercising the real page loader.
-  function read(load: (filters: Filters) => Promise<unknown>, filters: Filters) {
-    void load(filters);
+  const controller = new AbortController();
+  function read(load: (filters: Filters, signal: AbortSignal) => Promise<unknown>, filters: Filters) {
+    void load(filters, controller.signal);
     return { result: { loading: false, data: { filters, page: {
       list: [], total: 21, projects: filters.pageNo === 1 ? projects : missing,
     } } }, retry: vi.fn() };
@@ -83,6 +84,6 @@ it.each([null, undefined])('翻页复用项目选项，兼容 projects=%s', miss
     return null;
   }
   renderToStaticMarkup(createElement(Pages));
-  expect(page).toHaveBeenCalledWith({ view: 'all', pageNo: 1 });
-  expect(page).toHaveBeenLastCalledWith({ view: 'all', pageNo: 2, includeProjects: false });
+  expect(page).toHaveBeenCalledWith({ view: 'all', pageNo: 1 }, controller.signal);
+  expect(page).toHaveBeenLastCalledWith({ view: 'all', pageNo: 2, includeProjects: false }, controller.signal);
 });
