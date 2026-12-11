@@ -1,0 +1,84 @@
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    oom_score_adj: -500
+    mem_limit: ${DB_MEM_LIMIT:-768m}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?database required}
+      POSTGRES_USER: ${POSTGRES_USER:?bootstrap user required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?bootstrap password required}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-192MB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-512MB}
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS:-35}
+      - -c
+      - work_mem=${PG_WORK_MEM:-4MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-64MB}
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  migrate:
+    profiles: ["migrate"]
+    image: ${BACKEND_IMAGE:?BACKEND_IMAGE is required}
+    restart: "no"
+    mem_limit: 192m
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: ${MIGRATE_DATABASE_URL:?MIGRATE_DATABASE_URL is required}
+    depends_on:
+      db: { condition: service_healthy }
+
+  backend:
+    image: ${BACKEND_IMAGE:?BACKEND_IMAGE is required}
+    restart: unless-stopped
+    mem_limit: ${BACKEND_MEM_LIMIT:-512m}
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?application database URL required}
+      APP_ORIGIN: ${APP_ORIGIN:?origin required}
+      ARGON2_CONCURRENCY: ${ARGON2_CONCURRENCY:?argon2 limit required}
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - 'import urllib.request; assert urllib.request.urlopen("http://127.0.0.1:8000/admin-api/healthz", timeout=3).status == 200'
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  frontend:
+    image: ${FRONTEND_IMAGE:?FRONTEND_IMAGE is required}
+    restart: unless-stopped
+    mem_limit: ${FRONTEND_MEM_LIMIT:-128m}
+    ports: ["80:80", "443:443"]
+    environment:
+      SERVER_NAME: ${SERVER_NAME:?server name required}
+      PRIMARY_DOMAIN: ${PRIMARY_DOMAIN:?domain required}
+      SSL_CERT_PATH: ${SSL_CERT_PATH:?certificate required}
+      SSL_KEY_PATH: ${SSL_KEY_PATH:?key required}
+    volumes:
+      - static:/usr/share/nginx/html:ro
+      - ${CERT_DIR:-/etc/letsencrypt}:/etc/letsencrypt:ro
+      - ${CERTBOT_WEBROOT:-/var/www/certbot}:/var/www/certbot:ro
+    depends_on:
+      backend: { condition: service_healthy }
+
+networks:
+  default:
+    driver: bridge
+volumes:
+  pgdata:
+  static:

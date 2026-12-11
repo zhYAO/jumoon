@@ -1,0 +1,219 @@
+name: Release
+on:
+  pull_request:
+    branches: [uat, main]
+  push:
+    branches: [uat, main]
+
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('release-pr-{0}', github.event.number) || (github.ref == 'refs/heads/main' && 'deploy-production' || 'deploy-uat') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  frontend-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run setup
+      - run: pnpm test
+      - run: pnpm exec tsc --noEmit
+      - run: node scripts/check-release-config.cjs
+      - run: bash -n deploy.sh && bash -n scripts/smoke-images.sh && bash -n scripts/invoke-release.sh
+
+  backend-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: jumoon
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql+psycopg://postgres@127.0.0.1/jumoon
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+    outputs:
+      revision: ${{ steps.head.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: 0.11.21
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked
+      - id: head
+        run: |
+          uv run alembic upgrade head
+          revision=$(uv run alembic heads)
+          [[ $revision =~ ^([a-zA-Z0-9_]+)\ \(head\)$ ]]
+          echo "revision=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+      - name: Upgrade a populated previous schema
+        run: |
+          createdb upgrade_test
+          export DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1/upgrade_test
+          uv run alembic upgrade 0017_employee_deletion
+          psql -X -v ON_ERROR_STOP=1 upgrade_test -c "INSERT INTO iam_role(code) VALUES ('upgrade_fixture')"
+          uv run pytest -q tests/test_employee_deletion.py
+          uv run alembic upgrade head
+          [[ $(psql -XAt upgrade_test -c "SELECT count(*) FROM iam_role WHERE code='upgrade_fixture'") == 1 ]]
+          uv run pytest -q tests/test_employee_deletion.py
+      - run: uv run pytest
+
+  build-and-verify:
+    needs: [frontend-check, backend-check]
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.publish.outputs.frontend }}
+      backend: ${{ steps.publish.outputs.backend }}
+      revision: ${{ needs.backend-check.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate branch target before cloud authentication
+        if: github.event_name == 'push'
+        env:
+          PLATFORM: ${{ vars[format('{0}_PLATFORM', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          FRONTEND_REPO: ${{ vars[format('{0}_FRONTEND_REPO', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          BACKEND_REPO: ${{ vars[format('{0}_BACKEND_REPO', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          DOMAIN: ${{ vars[format('{0}_DOMAIN', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          REGION: ${{ vars[format('{0}_REGION', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          INSTANCE_ID: ${{ vars[format('{0}_INSTANCE_ID', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          COMMAND_ID: ${{ vars[format('{0}_COMMAND_ID', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          ROLE_ARN: ${{ vars[format('{0}_ROLE_ARN', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          OIDC_PROVIDER_ARN: ${{ vars[format('{0}_OIDC_PROVIDER_ARN', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          ACR_USERNAME: ${{ secrets[format('{0}_ACR_USERNAME', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          ACR_PASSWORD: ${{ secrets[format('{0}_ACR_PASSWORD', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          UAT_INSTANCE: ${{ vars.UAT_INSTANCE_ID }}
+          UAT_DOMAIN: ${{ vars.UAT_DOMAIN }}
+          PYTHON_BASE_DIGEST: ${{ vars.PYTHON_BASE_DIGEST }}
+          NGINX_BASE_DIGEST: ${{ vars.NGINX_BASE_DIGEST }}
+        run: |
+          case "$GITHUB_REF" in refs/heads/main|refs/heads/uat) ;; *) exit 1 ;; esac
+          for key in PLATFORM FRONTEND_REPO BACKEND_REPO DOMAIN REGION INSTANCE_ID COMMAND_ID ROLE_ARN OIDC_PROVIDER_ARN ACR_USERNAME ACR_PASSWORD; do
+            [[ -n ${!key//[[:space:]]/} ]] || { echo "::error::Missing target $key"; exit 1; }
+          done
+          [[ $PLATFORM == linux/amd64 || $PLATFORM == linux/arm64 ]]
+          [[ $PYTHON_BASE_DIGEST =~ ^sha256:[0-9a-f]{64}$ && $NGINX_BASE_DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || {
+            echo "::error::Set approved official Python and Nginx base image digests"; exit 1;
+          }
+          [[ $DOMAIN =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]]
+          repo='^[a-z0-9.-]+/[a-z0-9_./-]+$'
+          [[ $FRONTEND_REPO =~ $repo && $BACKEND_REPO =~ $repo && $FRONTEND_REPO != "$BACKEND_REPO" ]]
+          [[ ${FRONTEND_REPO%%/*} == "${BACKEND_REPO%%/*}" ]]
+          if [[ $GITHUB_REF == refs/heads/main ]]; then
+            [[ -n $UAT_INSTANCE && $UAT_DOMAIN =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]]
+            [[ $INSTANCE_ID != "$UAT_INSTANCE" && $DOMAIN != "$UAT_DOMAIN" ]]
+          fi
+          echo "PLATFORM=$PLATFORM" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          build-args: NGINX_BASE=nginx:stable-alpine-slim${{ vars.NGINX_BASE_DIGEST && format('@{0}', vars.NGINX_BASE_DIGEST) || '' }}
+          platforms: ${{ env.PLATFORM || 'linux/amd64' }}
+          load: true
+          tags: jumoon-frontend:${{ github.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+      - name: Build backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          build-args: PYTHON_BASE=python:3.14-slim${{ vars.PYTHON_BASE_DIGEST && format('@{0}', vars.PYTHON_BASE_DIGEST) || '' }}
+          platforms: ${{ env.PLATFORM || 'linux/amd64' }}
+          load: true
+          tags: jumoon-backend:${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Cold login from candidate image
+        run: |
+          container=$(docker create "jumoon-frontend:$GITHUB_SHA")
+          docker cp "$container:/opt/jumoon-dist" "$RUNNER_TEMP/dist"
+          docker rm "$container"
+          npm install --prefix "$RUNNER_TEMP/browser" playwright@1.62.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-login-prefetch.mjs "$RUNNER_TEMP/dist"
+      - name: Push the verified images and resolve registry digests
+        id: publish
+        if: github.event_name == 'push'
+        env:
+          FRONTEND_REPO: ${{ vars[format('{0}_FRONTEND_REPO', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          BACKEND_REPO: ${{ vars[format('{0}_BACKEND_REPO', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          ACR_USERNAME: ${{ secrets[format('{0}_ACR_USERNAME', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          ACR_PASSWORD: ${{ secrets[format('{0}_ACR_PASSWORD', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+        run: |
+          printf '%s' "$ACR_PASSWORD" | docker login "${FRONTEND_REPO%%/*}" -u "$ACR_USERNAME" --password-stdin
+          for service in frontend backend; do
+            key=${service^^}_REPO
+            repo=${!key}
+            tag="$repo:$GITHUB_SHA"
+            docker tag "jumoon-$service:$GITHUB_SHA" "$tag"
+            docker push "$tag" | tee "$RUNNER_TEMP/push.log"
+            digest=$(awk '/digest: sha256:/ {for (i=1;i<NF;i++) if ($i=="digest:") print $(i+1)}' "$RUNNER_TEMP/push.log")
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+            docker buildx imagetools inspect "$repo@$digest" --raw > "$RUNNER_TEMP/manifest.json"
+            if jq -e 'has("manifests")' "$RUNNER_TEMP/manifest.json" >/dev/null; then
+              digest=$(jq -er --arg arch "${PLATFORM#linux/}" \
+                '[.manifests[] | select(.platform.os=="linux" and .platform.architecture==$arch)] |
+                 if length==1 then .[0].digest else error("ambiguous target platform") end' "$RUNNER_TEMP/manifest.json")
+              docker buildx imagetools inspect "$repo@$digest" --raw > "$RUNNER_TEMP/manifest.json"
+            fi
+            [[ $(jq -er .config.digest "$RUNNER_TEMP/manifest.json") == "$(docker image inspect -f '{{.Id}}' "$tag")" ]]
+            echo "$service=$repo@$digest" >> "$GITHUB_OUTPUT"
+          done
+      - name: Smoke test the two registry digests
+        if: github.event_name == 'push'
+        env:
+          DOCKER_DEFAULT_PLATFORM: ${{ env.PLATFORM }}
+          ALEMBIC_REVISION: ${{ needs.backend-check.outputs.revision }}
+          FRONTEND_IMAGE: ${{ steps.publish.outputs.frontend }}
+          BACKEND_IMAGE: ${{ steps.publish.outputs.backend }}
+        run: bash scripts/smoke-images.sh
+
+  deploy:
+    needs: build-and-verify
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/uat' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aliyun/configure-aliyun-credentials-action@v1
+        with:
+          role-to-assume: ${{ vars[format('{0}_ROLE_ARN', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          oidc-provider-arn: ${{ vars[format('{0}_OIDC_PROVIDER_ARN', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          role-session-name: jumoon-${{ github.run_id }}
+      - uses: aliyun/setup-aliyun-cli-action@v1
+      - name: Invoke current branch head and await host acceptance
+        env:
+          REGION: ${{ vars[format('{0}_REGION', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          COMMAND_ID: ${{ vars[format('{0}_COMMAND_ID', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          INSTANCE_ID: ${{ vars[format('{0}_INSTANCE_ID', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
+          FRONTEND_IMAGE: ${{ needs.build-and-verify.outputs.frontend }}
+          BACKEND_IMAGE: ${{ needs.build-and-verify.outputs.backend }}
+          ALEMBIC_REVISION: ${{ needs.build-and-verify.outputs.revision }}
+        run: bash scripts/invoke-release.sh

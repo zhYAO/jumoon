@@ -1,3 +1,4 @@
+import { chartFiles } from './chart-files.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, posix } from 'node:path';
@@ -73,29 +74,6 @@ for (const file of entries) {
 const login = routeFiles('/login');
 assert(!login.includes(payments), 'Payment chunk in login manifest');
 
-// With data, the dashboard loads the named chart renderer and its vendor chunks.
-// Read their IDs from the emitted import, since chunk IDs change between builds.
-function chartFiles(dashboard) {
-  const chunks = new Map();
-  for (const file of files) {
-    if (!file.endsWith('.async.js')) continue;
-    const ids = read(file).match(/\.push\(\[\[([\d,\s]+)\]/)?.[1];
-    assert(ids, 'Unsupported webpack chunk: ' + file);
-    for (const id of ids.split(',')) chunks.set(Number(id), file);
-  }
-  const renderer = findFile(files, /(?:^|\/)finance-chart-renderer\..*\.async\.js$/);
-  const imports = read(dashboard).matchAll(/(?:Promise\.all\(\[([^\]]+)\]\)|(\w+\.e\(\d+\)))\.then\(/g);
-  for (const [, group, single] of imports) {
-    const dependencies = [...(group ?? single).matchAll(/\.e\((\d+)\)/g)]
-      .map(([, id]) => chunks.get(Number(id)));
-    if (dependencies.includes(renderer)) {
-      assert(dependencies.every(Boolean), 'Missing chart dependency');
-      return dependencies;
-    }
-  }
-  throw new Error('Chart import missing in ' + dashboard);
-}
-
 const sizes = new Map();
 function report(label, resources, budget = Infinity) {
   let total = 0;
@@ -113,5 +91,5 @@ const dashboard = findFile(analytics, /p__Finance__Dashboard\..*\.async\.js$/);
 report(umi, [umi]);
 report('/login', [...entries, ...login]);
 report('/ -> /analytics', analytics);
-report('/ -> /analytics (with charts)', [...analytics, ...chartFiles(dashboard)], 800 * 1024);
+report('/ -> /analytics (with charts)', [...analytics, ...chartFiles(dashboard, files, read)], 800 * 1024);
 report('/ -> /campaigns', [...home, ...routeFiles('/campaigns')], 800 * 1024);
