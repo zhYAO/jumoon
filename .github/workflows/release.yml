@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: read
+env:
+  RELEASE_ENABLED: ${{ github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/uat' && vars.UAT_RELEASE_ENABLED == 'true') }}
 defaults:
   run:
     shell: bash
@@ -31,6 +33,31 @@ jobs:
       - run: pnpm test
       - run: pnpm exec tsc --noEmit
       - run: node scripts/check-release-config.cjs
+      - name: Verify effective shared UAT isolation and resource limits
+        env:
+          FRONTEND_IMAGE: jumoon-frontend:check
+          BACKEND_IMAGE: jumoon-backend:check
+        run: |
+          docker compose --env-file .env.uat.example -f compose.yaml -f compose.uat.yaml --profile migrate config --format json |
+            jq -e '
+              .name == "jumoon-uat" and
+              (.services.frontend.ports | length == 1 and .[0].host_ip == "127.0.0.1"
+                and (.[0].published | tostring) == "18443" and .[0].target == 443) and
+              ([.services.db.ports, .services.backend.ports, .services.migrate.ports] | all(. == null)) and
+              ([.services.frontend.mem_limit, .services.backend.mem_limit, .services.db.mem_limit, .services.migrate.mem_limit]
+                == [50331648, 301989888, 268435456, 201326592]) and
+              ([.services[] | .mem_limit == .memswap_limit] | all) and
+              .services.backend.environment.ARGON2_CONCURRENCY == "1" and
+              .services.backend.environment.APP_ORIGIN == "https://uat.zimage.store"'
+      - name: Validate the standalone UAT Nginx vhost
+        run: |
+          cert_dir=$(mktemp -d)
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=uat.zimage.store \
+            -keyout "$cert_dir/privkey.pem" -out "$cert_dir/fullchain.pem"
+          docker run --rm --network none --entrypoint nginx \
+            -v "$cert_dir:/etc/letsencrypt/live/uat.zimage.store:ro" \
+            -v "$PWD/ops/nginx/uat.zimage.store.conf:/etc/nginx/conf.d/default.conf:ro" \
+            nginx:alpine -t
       - run: bash -n deploy.sh && bash -n scripts/smoke-images.sh && bash -n scripts/invoke-release.sh
 
   backend-check:
@@ -88,7 +115,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate branch target before cloud authentication
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && env.RELEASE_ENABLED == 'true'
         env:
           PLATFORM: ${{ vars[format('{0}_PLATFORM', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
           FRONTEND_REPO: ${{ vars[format('{0}_FRONTEND_REPO', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
@@ -121,6 +148,8 @@ jobs:
           if [[ $GITHUB_REF == refs/heads/main ]]; then
             [[ -n $UAT_INSTANCE && $UAT_DOMAIN =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]]
             [[ $INSTANCE_ID != "$UAT_INSTANCE" && $DOMAIN != "$UAT_DOMAIN" ]]
+          else
+            [[ $DOMAIN == uat.zimage.store && $REGION == cn-shanghai && $PLATFORM == linux/amd64 ]]
           fi
           echo "PLATFORM=$PLATFORM" >> "$GITHUB_ENV"
       - uses: docker/setup-qemu-action@v3
@@ -158,7 +187,7 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-login-prefetch.mjs "$RUNNER_TEMP/dist"
       - name: Push the verified images and resolve registry digests
         id: publish
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && env.RELEASE_ENABLED == 'true'
         env:
           FRONTEND_REPO: ${{ vars[format('{0}_FRONTEND_REPO', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
           BACKEND_REPO: ${{ vars[format('{0}_BACKEND_REPO', github.ref == 'refs/heads/main' && 'PROD' || 'UAT')] }}
@@ -185,7 +214,7 @@ jobs:
             echo "$service=$repo@$digest" >> "$GITHUB_OUTPUT"
           done
       - name: Smoke test the two registry digests
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && env.RELEASE_ENABLED == 'true'
         env:
           DOCKER_DEFAULT_PLATFORM: ${{ env.PLATFORM }}
           ALEMBIC_REVISION: ${{ needs.backend-check.outputs.revision }}
@@ -195,7 +224,7 @@ jobs:
 
   deploy:
     needs: build-and-verify
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/uat' || github.ref == 'refs/heads/main')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/uat' && vars.UAT_RELEASE_ENABLED == 'true'))
     runs-on: ubuntu-latest
     permissions:
       contents: read

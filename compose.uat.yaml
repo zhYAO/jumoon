@@ -1,0 +1,37 @@
+# ECS shared with ZImage. Always load after compose.yaml with Compose >= 2.24.4.
+services:
+  frontend:
+    ports: !override ["127.0.0.1:18443:443"]
+    mem_limit: 48m
+    memswap_limit: 48m
+    cpus: 0.15
+    environment:
+      PROXY_CLIENT_IP: "$$http_x_real_ip"
+  backend:
+    mem_limit: 288m
+    memswap_limit: 288m
+    cpus: 0.65
+    environment:
+      ARGON2_CONCURRENCY: "1"
+  db:
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.45
+    oom_score_adj: 0
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - effective_cache_size=192MB
+      - -c
+      - max_connections=20
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_parallel_workers_per_gather=0
+  migrate:
+    memswap_limit: 192m
+    cpus: 0.40

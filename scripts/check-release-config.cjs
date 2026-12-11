@@ -7,22 +7,29 @@ const read = path => fs.readFileSync(path, 'utf8');
 const { services, volumes } = yaml.parse(read('compose.yaml'));
 const workflow = yaml.parse(read('.github/workflows/release.yml'));
 
-for (const [env, project, backend, db, concurrency, buffers, cache] of [
-  ['uat', 'uat', '512m', '768m', '2', '192MB', '512MB'],
-  ['prod', 'production', '768m', '1536m', '4', '512MB', '1536MB'],
-]) {
-  test(env + ' server budget and separate database identities', () => {
-    const vars = Object.fromEntries(read('.env.' + env + '.example').split(/\r?\n/)
-      .filter(line => /^[A-Z_]+=/.test(line) || /^ARGON2_/.test(line))
-      .map(line => line.split(/=(.*)/s).slice(0, 2)));
-    const expected = { COMPOSE_PROJECT_NAME: 'jumoon-' + project, FRONTEND_MEM_LIMIT: '128m',
-      BACKEND_MEM_LIMIT: backend, DB_MEM_LIMIT: db, ARGON2_CONCURRENCY: concurrency,
-      PG_SHARED_BUFFERS: buffers, PG_EFFECTIVE_CACHE_SIZE: cache, PG_MAX_CONNECTIONS: '35',
-      PG_WORK_MEM: '4MB', PG_MAINTENANCE_WORK_MEM: '64MB' };
-    for (const [key, value] of Object.entries(expected)) assert.equal(vars[key], value, key);
-    assert.notEqual(new URL(vars.DATABASE_URL).username, new URL(vars.MIGRATE_DATABASE_URL).username);
-  });
+function profile(env) {
+  return Object.fromEntries(read('.env.' + env + '.example').split(/\r?\n/)
+    .filter(line => /^[A-Z0-9_]+=/.test(line))
+    .map(line => line.split(/=(.*)/s).slice(0, 2)));
 }
+
+test('UAT has a separate project, domain and database identities', () => {
+  const uat = profile('uat');
+  assert.equal(uat.COMPOSE_PROJECT_NAME, 'jumoon-uat');
+  assert.equal(uat.PRIMARY_DOMAIN, 'uat.zimage.store');
+  assert.equal(uat.APP_ORIGIN, 'https://$' + '{PRIMARY_DOMAIN}');
+  assert.notEqual(new URL(uat.DATABASE_URL).username, new URL(uat.MIGRATE_DATABASE_URL).username);
+});
+
+test('production retains its resource budget and database identities', () => {
+  const prod = profile('prod');
+  const expected = { COMPOSE_PROJECT_NAME: 'jumoon-production', FRONTEND_MEM_LIMIT: '128m',
+    BACKEND_MEM_LIMIT: '768m', DB_MEM_LIMIT: '1536m', ARGON2_CONCURRENCY: '4',
+    PG_SHARED_BUFFERS: '512MB', PG_EFFECTIVE_CACHE_SIZE: '1536MB', PG_MAX_CONNECTIONS: '35',
+    PG_WORK_MEM: '4MB', PG_MAINTENANCE_WORK_MEM: '64MB' };
+  for (const [key, value] of Object.entries(expected)) assert.equal(prod[key], value, key);
+  assert.notEqual(new URL(prod.DATABASE_URL).username, new URL(prod.MIGRATE_DATABASE_URL).username);
+});
 
 test('compose dependencies, storage, health and exposure', () => {
   assert.deepEqual(Object.keys(services).sort(), ['backend', 'db', 'frontend', 'migrate']);
@@ -64,7 +71,12 @@ test('release workflow checks, branch isolation and permission scope', () => {
   assert.deepEqual(build.needs, ['frontend-check', 'backend-check']);
   assert.match(workflow.concurrency.group, /deploy-production.*deploy-uat/);
   assert.match(workflow.concurrency['cancel-in-progress'], /== 'pull_request'/);
-  assert.match(jobs.deploy.if, /push.*uat.*main/);
+  assert.match(jobs.deploy.if, /push.*main.*uat.*UAT_RELEASE_ENABLED/);
+  assert.match(workflow.env.RELEASE_ENABLED, /main.*uat.*UAT_RELEASE_ENABLED/);
+  for (const step of build.steps.filter(step => step.name &&
+    /Validate branch|Push the verified|Smoke test the two/.test(step.name))) {
+    assert.match(step.if, /env\.RELEASE_ENABLED == 'true'/);
+  }
   assert.equal(jobs.deploy.permissions['id-token'], 'write');
   assert.equal(jobs.deploy.needs, 'build-and-verify');
   assert.equal(jobs['backend-check'].services.postgres.image, services.db.image);
@@ -73,7 +85,7 @@ test('release workflow checks, branch isolation and permission scope', () => {
 });
 
 test('release files have LF line endings', () => {
-  for (const path of ['deploy.sh', 'scripts/smoke-images.sh', 'scripts/invoke-release.sh', 'compose.yaml',
+  for (const path of ['deploy.sh', 'scripts/smoke-images.sh', 'scripts/invoke-release.sh', 'compose.yaml', 'compose.uat.yaml', 'ops/nginx/uat.zimage.store.conf',
     '.env.uat.example', '.env.prod.example', 'nginx.conf', 'Dockerfile', 'backend/Dockerfile',
     '.github/workflows/release.yml', 'scripts/chart-files.mjs', 'scripts/check-login-prefetch.mjs']) {
     assert(!read(path).includes('\r'), path);
