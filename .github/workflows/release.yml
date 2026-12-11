@@ -219,7 +219,10 @@ jobs:
             registry_config=$(jq -er .config.digest "$RUNNER_TEMP/manifest.json")
             local_id=$(docker image inspect -f '{{.Id}}' "$tag")
             echo "$service: manifest=$digest config=$registry_config local=$local_id"
-            [[ $registry_config == "$local_id" ]] || { echo "::error::$service config digest mismatch"; exit 1; }
+            # containerd 镜像存储下 .Id 是镜像 manifest 摘要，经典存储下是 config 摘要，两种都接受
+            if [[ $registry_config != "$local_id" && $digest != "$local_id" ]]; then
+              echo "::error::$service digest does not match the local image"; exit 1
+            fi
             echo "$service=$repo@$digest" >> "$GITHUB_OUTPUT"
           done
       - name: Smoke test the two registry digests
