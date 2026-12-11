@@ -14,7 +14,11 @@ app_password=$(openssl rand -hex 24)
 migration_password=$(openssl rand -hex 24)
 export MIGRATE_DATABASE_URL="postgresql+psycopg://jumoon_migrate:$migration_password@db/jumoon"
 export DATABASE_URL="postgresql+psycopg://jumoon_app:$app_password@db/jumoon"
-dc() { docker compose --env-file .env.uat.example "$@"; }
+# .env.uat.example 自带 COMPOSE_PROJECT_NAME=jumoon-uat，会覆盖上面的隔离项目名并让 deploy.sh 拒绝执行
+smoke_env="$RUNNER_TEMP/smoke.env"
+grep -v '^COMPOSE_PROJECT_NAME=' .env.uat.example > "$smoke_env"
+printf 'COMPOSE_PROJECT_NAME=%s\n' "$COMPOSE_PROJECT_NAME" >> "$smoke_env"
+dc() { docker compose --env-file "$smoke_env" "$@"; }
 trap 'dc --profile migrate down -v' EXIT
 dc up -d --wait db
 dc exec -T db psql -U postgres -d jumoon -v ON_ERROR_STOP=1 -v pw="$app_password" -v migrate_pw="$migration_password" <<'SQL'
@@ -28,7 +32,7 @@ export CURL_CA_BUNDLE="$CERT_DIR/cert.pem"
 # Docker's data and volume mountpoints are root-only on hosted Ubuntu.
 sudo -E env "DOCKER_CONFIG=${DOCKER_CONFIG:-$HOME/.docker}" bash deploy.sh \
   --sha "$GITHUB_SHA" --frontend-image "$FRONTEND_IMAGE" --backend-image "$BACKEND_IMAGE" \
-  --alembic-revision "$ALEMBIC_REVISION" --env-file .env.uat.example --state-dir "$RUNNER_TEMP/smoke-state"
+  --alembic-revision "$ALEMBIC_REVISION" --env-file "$smoke_env" --state-dir "$RUNNER_TEMP/smoke-state"
 dc exec -T frontend nginx -t
 request() { curl -sS --cacert "$CERT_DIR/cert.pem" "$@"; }
 request --retry 10 --retry-connrefused --retry-delay 1 -f https://localhost/admin-api/healthz | jq -e '.data.status=="ok"'
