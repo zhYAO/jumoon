@@ -1,0 +1,13 @@
+.rows { --jumoon-table-min-width: 1080px; }
+.detail {
+  margin: 0;
+  div {
+    display: grid;
+    grid-template-columns: minmax(80px, 22%) 1fr;
+    padding: 10px 0;
+    border-bottom: 1px solid #dde2eb;
+  }
+  div:last-child { border-bottom: 0; padding-block: 15px; }
+  dt { color: #505a70; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+}

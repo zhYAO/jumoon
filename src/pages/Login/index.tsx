@@ -1,12 +1,8 @@
-import { LockOutlined, MailOutlined } from '@ant-design/icons';
-import { useIntl } from '@umijs/max';
-import { Button, ConfigProvider, Form, Input, message } from 'antd';
+import { t } from '@/shared/messages';
+import { Button, Form, Input, message } from 'antd';
 import { useEffect } from 'react';
-import logo from '@/assets/logo.png';
 import { useAuth } from '@/domains/iam/hooks/useAuth';
-import { enablePrototypeSession } from '@/domains/product/prototypeSession';
-import { LanguageSwitcher } from '@/i18n/LanguageSwitcher';
-import { isApiError } from '@/shared/api/client';
+import { AuthFrame } from '@/domains/iam/components/AuthFrame';
 import { takeLogoutReason } from '@/shared/utils/storage';
 import styles from './index.less';
 
@@ -18,7 +14,6 @@ type LoginValues = {
 export default function LoginPage() {
   const [form] = Form.useForm<LoginValues>();
   const { login, loading } = useAuth();
-  const { formatMessage } = useIntl();
 
   useEffect(() => {
     const reason = takeLogoutReason();
@@ -29,113 +24,60 @@ export default function LoginPage() {
 
   const onFinish = async (values: LoginValues) => {
     try {
-      const tokens = await login(values);
-      takeLogoutReason();
-      if (tokens.mustChangePassword) {
-        window.location.href = '/change-password';
-        return;
-      }
-      message.success(formatMessage({ id: 'auth.loginSuccess' }));
-      const redirect = new URLSearchParams(window.location.search).get('redirect');
-      window.location.href = redirect || '/home';
+      await login(values);
     } catch (e: any) {
-      if (!isApiError(e)) {
-        message.error(e?.message || formatMessage({ id: 'auth.loginFailed' }));
-      }
+      message.error(e?.message || t('auth.loginFailed'));
     }
   };
 
   return (
-    <ConfigProvider
-      theme={{
-        token: {
-          colorPrimary: '#9584b7',
-          borderRadius: 8,
-          fontFamily:
-            "'Avenir Next', 'Segoe UI', 'PingFang SC', 'Helvetica Neue', sans-serif",
-        },
-      }}
-    >
-      <div className={styles.page}>
-        <aside className={styles.brand}>
-          <img className={styles.brandLogo} src={logo} alt="JUMOON" />
-        </aside>
+    <AuthFrame title={t('auth.loginTitle')}>
+      <Form
+        form={form}
+        className={styles.form}
+        size="large"
+        onFinish={onFinish}
+        layout="vertical"
+        requiredMark={false}
+      >
+        <Form.Item
+          name="email"
+          label={t('auth.email')}
+          rules={[
+            { required: true, message: t('auth.emailRequired') },
+            { type: 'email', message: t('auth.emailInvalid') },
+          ]}
+        >
+          <Input
+            autoComplete="username"
+            placeholder={t('auth.emailPlaceholder')}
+            allowClear
+          />
+        </Form.Item>
 
-        <main className={styles.panel}>
-          <div className={styles.formWrap}>
-            <div className={styles.brandRow}>
-              <img className={styles.mark} src={logo} alt="" />
-              <div className={styles.brandText}>
-                <span className={styles.brandName}>JUMOON</span>
-                <span className={styles.brandSub}>{formatMessage({ id: 'auth.brandSub' })}</span>
-              </div>
-              <div className={styles.lang}>
-                <LanguageSwitcher />
-              </div>
-            </div>
+        <Form.Item
+          name="password"
+          label={t('auth.password')}
+          rules={[{ required: true, message: t('auth.passwordRequired') }]}
+        >
+          <Input.Password
+            autoComplete="current-password"
+            placeholder={t('auth.passwordPlaceholder')}
+          />
+        </Form.Item>
 
-            <Form
-              form={form}
-              className={styles.form}
-              size="large"
-              onFinish={onFinish}
-              autoComplete="off"
-              requiredMark={false}
-              initialValues={{ email: 'admin@jumoon.com' }}
-            >
-              <Form.Item
-                name="email"
-                rules={[
-                  { required: true, message: formatMessage({ id: 'auth.emailRequired' }) },
-                  { type: 'email', message: formatMessage({ id: 'auth.emailInvalid' }) },
-                ]}
-              >
-                <Input
-                  prefix={<MailOutlined className={styles.icon} />}
-                  placeholder={formatMessage({ id: 'auth.email' })}
-                  allowClear
-                />
-              </Form.Item>
-
-              <Form.Item
-                name="password"
-                rules={[{ required: true, message: formatMessage({ id: 'auth.passwordRequired' }) }]}
-              >
-                <Input.Password
-                  prefix={<LockOutlined className={styles.icon} />}
-                  placeholder={formatMessage({ id: 'auth.password' })}
-                />
-              </Form.Item>
-
-              <Form.Item className={styles.submitItem}>
-                <Button
-                  type="primary"
-                  htmlType="submit"
-                  block
-                  className={styles.submit}
-                  loading={loading}
-                >
-                  {formatMessage({ id: 'auth.login' })}
-                </Button>
-              </Form.Item>
-              {process.env.NODE_ENV === 'development' && (
-                <Button
-                  block
-                  className={styles.prototypeButton}
-                  onClick={() => {
-                    enablePrototypeSession();
-                    window.location.href = '/home';
-                  }}
-                >
-                  进入产品原型（Mock）
-                </Button>
-              )}
-            </Form>
-          </div>
-
-          <footer className={styles.footer}>JUMOON Admin</footer>
-        </main>
-      </div>
-    </ConfigProvider>
+        <Form.Item className={styles.submitItem}>
+          <Button
+            type="primary"
+            htmlType="submit"
+            block
+            className={styles.submit}
+            loading={loading}
+          >
+            {t('auth.login')}
+          </Button>
+        </Form.Item>
+      </Form>
+    </AuthFrame>
   );
 }

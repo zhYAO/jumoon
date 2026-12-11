@@ -4,26 +4,21 @@ import type { SysRole } from '../types';
 
 const BASE = '/admin-api/system/role';
 
+export type RolePageQuery = PageQuery & { name?: string; code?: string; status?: number; type?: number };
+export type RoleDetail = SysRole & { grants: { name: string; permission: string }[]; departments: string[]; paymentScope: number | null };
+
 export const roleService = {
-  page(params: PageQuery & { name?: string; code?: string; status?: number }) {
-    return apiRequest<PageResult<SysRole>>(`${BASE}/page`, { method: 'GET', params });
+  page(params: RolePageQuery, signal?: AbortSignal) {
+    return apiRequest<PageResult<SysRole>>(`${BASE}/page`, { method: 'GET', signal, params, skipErrorToast: true });
   },
-  get(id: number) {
-    return apiRequest<SysRole>(`${BASE}/get`, { method: 'GET', params: { id } });
+  get(id: number, signal?: AbortSignal) {
+    return apiRequest<RoleDetail>(`${BASE}/get`, { method: 'GET', signal, skipErrorToast: true, params: { id } });
   },
-  listAllSimple(silent = false) {
+  listAllSimple(silent = false, assignable = false, purpose: 'create' | 'edit' = 'create', signal?: AbortSignal) {
     return apiRequest<{ id: number; name: string; code: string }[]>(`${BASE}/list-all-simple`, {
-      method: 'GET',
+      method: 'GET', signal,
+      params: assignable ? { assignable: true, purpose } : undefined,
       skipErrorToast: silent,
     });
-  },
-  create(data: Record<string, any>) {
-    return apiRequest<number>(`${BASE}/create`, { method: 'POST', data });
-  },
-  update(data: Record<string, any>) {
-    return apiRequest<boolean>(`${BASE}/update`, { method: 'PUT', data });
-  },
-  remove(id: number) {
-    return apiRequest<boolean>(`${BASE}/delete`, { method: 'DELETE', params: { id } });
   },
 };

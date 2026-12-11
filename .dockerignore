@@ -7,4 +7,11 @@ src/.umi-test
 .git
 *.log
 .DS_Store
-.env.local
+.env
+.env.*
+.github/
+backend/
+docs/
+tests/
+logs/
+*.md

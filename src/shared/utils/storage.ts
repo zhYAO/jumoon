@@ -1,25 +1,20 @@
-import {
-  LOGOUT_REASON_KEY,
-  REFRESH_TOKEN_KEY,
-  TOKEN_KEY,
-} from '@/shared/constants/storage';
+import { LOGOUT_REASON_KEY, REFRESH_TOKEN_KEY, TOKEN_KEY } from '@/shared/constants/storage';
+import type { TokenPayload } from '@/domains/iam/types';
 
-export function getAccessToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
-}
+let session: TokenPayload | null = null;
 
-export function getRefreshToken(): string | null {
-  return localStorage.getItem(REFRESH_TOKEN_KEY);
-}
+export const getSession = () => session;
+export const getAccessToken = () => session?.accessToken ?? null;
 
-export function setTokens(accessToken: string, refreshToken: string) {
-  localStorage.setItem(TOKEN_KEY, accessToken);
-  localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+export function setSession(next: TokenPayload | null) {
+  session = next;
+  // 老版本曾将两种凭证持久化。迁移后只信任服务端 Cookie 和标签内存。
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(REFRESH_TOKEN_KEY);
 }
 
 export function clearTokens() {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(REFRESH_TOKEN_KEY);
+  setSession(null);
 }
 
 export function setLogoutReason(reason?: string) {

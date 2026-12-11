@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { message } from 'antd';
-import { t } from '@/i18n';
+import { t } from '@/shared/messages';
 import { isApiError } from '@/shared/api/client';
 
 /** 统一异步提交：loading + 成功/失败提示。失败已 toast，不再向上抛，避免开发红屏。 */

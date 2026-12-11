@@ -1,0 +1,27 @@
+[project]
+name = "jumoon-backend"
+version = "0.1.0"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "alembic>=1.16,<2",
+    "argon2-cffi>=25,<26",
+    "defusedxml>=0.7,<1",
+    "fastapi>=0.120,<1",
+    "openpyxl>=3.1,<4",
+    "psycopg[binary]>=3.2,<4",
+    "python-multipart>=0.0.20,<1",
+    "sqlalchemy>=2,<3",
+    "uvicorn>=0.35,<1",
+]
+
+[dependency-groups]
+dev = ["httpx>=0.28,<1", "pytest>=9,<10"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[[tool.uv.index]]
+name = "pypi-mirror"
+url = "https://pypi.org/simple"
+default = true

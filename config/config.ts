@@ -3,6 +3,7 @@ import routes from './routes';
 import proxy from './proxy';
 
 export default defineConfig({
+  hash: true,
   antd: {},
   access: {},
   model: {},
@@ -10,12 +11,6 @@ export default defineConfig({
   request: {},
   layout: {
     title: 'JUMOON',
-  },
-  locale: {
-    default: 'zh-CN',
-    antd: true,
-    baseNavigator: false,
-    title: false,
   },
   // Browser tab icon only (sidebar/login logos unchanged)
   favicons: ['/favicon.png'],

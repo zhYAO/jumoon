@@ -1,0 +1,78 @@
+:root {
+  --jumoon-option-hover-bg: #f3f0f7;
+  --jumoon-option-selected-bg: #1b2144;
+  --jumoon-option-selected-hover-bg: #2d345b;
+  --jumoon-option-selected-color: #fff;
+  --jumoon-option-outline: #9281b4;
+}
+
+.ant-select-dropdown {
+  .ant-select-item-option-active:not(.ant-select-item-option-disabled) {
+    outline: 1px solid var(--jumoon-option-outline);
+    outline-offset: -1px;
+  }
+
+  .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
+    // Ant Design uses the primary color for the multiselect check independently of option text.
+    .ant-select-item-option-state { color: inherit; }
+
+    &.ant-select-item-option-active { background-color: var(--jumoon-option-selected-hover-bg); }
+  }
+}
+
+.ant-dropdown .ant-dropdown-menu li.ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled) {
+  &:is(:hover, :focus-visible, .ant-dropdown-menu-item-active) {
+    background-color: var(--jumoon-option-hover-bg);
+  }
+
+  &:focus-visible {
+    outline: 1px solid var(--jumoon-option-outline);
+    outline-offset: -1px;
+  }
+
+  &.ant-dropdown-menu-item-selected {
+    color: var(--jumoon-option-selected-color);
+    background-color: var(--jumoon-option-selected-bg);
+
+    &:is(:hover, :focus-visible, .ant-dropdown-menu-item-active) {
+      background-color: var(--jumoon-option-selected-hover-bg);
+    }
+  }
+}
+
+.jumoon-checkbox-options .ant-checkbox-wrapper:not(.ant-checkbox-wrapper-disabled) {
+  &:hover, &:has(input:focus-visible) { background-color: var(--jumoon-option-hover-bg); }
+
+  &:has(input:focus-visible) {
+    outline: 1px solid var(--jumoon-option-outline);
+    outline-offset: -1px;
+  }
+
+  &.ant-checkbox-wrapper-checked {
+    color: var(--jumoon-option-selected-color);
+    background-color: var(--jumoon-option-selected-bg);
+
+    &:hover, &:has(input:focus-visible) { background-color: var(--jumoon-option-selected-hover-bg); }
+
+    .ant-checkbox-inner { border-color: var(--jumoon-option-selected-color); }
+  }
+}
+
+.ant-picker-dropdown {
+  .ant-picker-cell-in-view:is(.ant-picker-cell-selected, .ant-picker-cell-range-start, .ant-picker-cell-range-end) {
+    &:not(.ant-picker-cell-disabled):hover .ant-picker-cell-inner {
+      background-color: var(--jumoon-option-selected-hover-bg);
+    }
+  }
+
+  .ant-picker-time-panel .ant-picker-time-panel-column {
+    > .ant-picker-time-panel-cell.ant-picker-time-panel-cell-selected:not(.ant-picker-time-panel-cell-disabled) {
+      .ant-picker-time-panel-cell-inner {
+        color: var(--jumoon-option-selected-color);
+        background-color: var(--jumoon-option-selected-bg);
+
+        &:hover { background-color: var(--jumoon-option-selected-hover-bg); }
+      }
+    }
+  }
+}

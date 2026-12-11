@@ -2,36 +2,30 @@
  * 登录会话的关键行为：静默续期、并发合并、失败回登录页。
  * 这里连着真实的 authSession 一起测，只替换 umi 的 request/history 与全局 fetch。
  */
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { message } from 'antd';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const model = { setInitialState: vi.fn(), refresh: vi.fn() };
 const request = vi.fn();
 const historyReplace = vi.fn();
 
 vi.mock('@umijs/max', () => ({
+  useModel: () => model,
   request: (...args: any[]) => request(...args),
   history: { replace: (...args: any[]) => historyReplace(...args) },
-  getLocale: () => 'zh-CN',
-  setLocale: () => undefined,
-  getIntl: () => ({
-    formatMessage: ({ id }: { id: string }) =>
-      (
-        {
-          'common.requestFailed': '请求失败',
-          'common.responseInvalid': '接口响应异常',
-          'common.networkError': '网络异常',
-          'auth.sessionExpired': '登录已过期，请重新登录',
-        } as Record<string, string>
-      )[id] || id,
-  }),
 }));
+
+vi.mock('@/domains/iam/components/StaffGate', () => ({ default: () => null }));
+vi.mock('@/domains/iam/components/StaffAccountMenu', () => ({ StaffAccountMenu: () => null }));
 
 vi.mock('antd', () => ({
   message: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
 
-import { apiRequest, isApiError } from '@/shared/api/client';
-import { REFRESH_TOKEN_KEY, TOKEN_KEY } from '@/shared/constants/storage';
-import { getAccessToken, setTokens, takeLogoutReason } from '@/shared/utils/storage';
+import { apiBlobRequest, apiRequest, isApiError, isAbortError } from '@/shared/api/client';
+import { clearTokens, getAccessToken, setSession, takeLogoutReason } from '@/shared/utils/storage';
 
 const URL = '/admin-api/system/user/page';
 const LOGIN_URL = '/admin-api/system/auth/login';
@@ -48,7 +42,7 @@ function mockRefreshResponse(body: any, ok = true) {
 beforeEach(() => {
   request.mockReset();
   historyReplace.mockReset();
-  setTokens('old-access', 'valid-refresh');
+  setSession({ accessToken: 'old-access', sessionId: 'test-session', expiresTime: '' });
 });
 
 describe('apiRequest', () => {
@@ -77,7 +71,7 @@ describe('apiRequest', () => {
     request
       .mockResolvedValueOnce(errBody(401, '未登录或登录已过期'))
       .mockResolvedValueOnce(okBody({ list: [1], total: 1 }));
-    mockRefreshResponse(okBody({ accessToken: 'new-access', refreshToken: 'new-refresh' }));
+    mockRefreshResponse(okBody({ accessToken: 'new-access', sessionId: 'test-session' }));
 
     await expect(apiRequest(URL)).resolves.toEqual({ list: [1], total: 1 });
     expect(request).toHaveBeenCalledTimes(2);
@@ -89,35 +83,34 @@ describe('apiRequest', () => {
     request
       .mockRejectedValueOnce({ response: { status: 401 } })
       .mockResolvedValueOnce(okBody('ok'));
-    mockRefreshResponse(okBody({ accessToken: 'new-access', refreshToken: 'new-refresh' }));
+    mockRefreshResponse(okBody({ accessToken: 'new-access', sessionId: 'test-session' }));
 
     await expect(apiRequest(URL)).resolves.toBe('ok');
     expect(request).toHaveBeenCalledTimes(2);
   });
 
-  it('续期失败时清 token 并带 redirect 回登录页', async () => {
+  it('续期失败时清 token 并 回登录页', async () => {
     request.mockResolvedValue(errBody(401, '未登录或登录已过期'));
     mockRefreshResponse(errBody(401, '刷新令牌无效或已过期'));
 
     await expect(apiRequest(URL)).rejects.toThrow('未登录或登录已过期');
-    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
-    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+    expect(getAccessToken()).toBeNull();
     expect(historyReplace).toHaveBeenCalledWith(
-      '/login?redirect=%2Fsystem%2Fuser',
+      '/login',
     );
   });
 
   it('续期成功但重试仍未授权时也回登录页，不会静默失败', async () => {
     request.mockResolvedValue(errBody(401, '未登录或登录已过期'));
-    mockRefreshResponse(okBody({ accessToken: 'new-access', refreshToken: 'new-refresh' }));
+    mockRefreshResponse(okBody({ accessToken: 'new-access', sessionId: 'test-session' }));
 
     await expect(apiRequest(URL)).rejects.toThrow('未登录或登录已过期');
     expect(request).toHaveBeenCalledTimes(2);
     expect(historyReplace).toHaveBeenCalled();
   });
 
-  it('没有 refreshToken 时不发续期请求，直接回登录页', async () => {
-    localStorage.clear();
+  it('没有员工会话时不发续期请求，直接回登录页', async () => {
+    clearTokens();
     request.mockResolvedValue(errBody(401, '未登录或登录已过期'));
     const fetchMock = mockRefreshResponse(okBody({}));
 
@@ -135,6 +128,7 @@ describe('apiRequest', () => {
     ).rejects.toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledTimes(1);
+    expect(historyReplace).not.toHaveBeenCalled();
   });
 
   it('并发 401 只触发一次续期', async () => {
@@ -143,7 +137,7 @@ describe('apiRequest', () => {
       return calls <= 3 ? errBody(401, '过期') : okBody(`retry-${url}-${!!options}`);
     });
     const fetchMock = mockRefreshResponse(
-      okBody({ accessToken: 'new-access', refreshToken: 'new-refresh' }),
+      okBody({ accessToken: 'new-access', sessionId: 'test-session' }),
     );
 
     const results = await Promise.all([
@@ -180,6 +174,26 @@ describe('apiRequest', () => {
     expect(historyReplace).not.toHaveBeenCalled();
   });
 
+  it('续期时网络中断会保留身份，可在连接恢复后重试', async () => {
+    request.mockResolvedValue(errBody(401, '过期'));
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('网络中断')));
+    await expect(apiRequest(URL)).rejects.toThrow('网络中断');
+    expect(getAccessToken()).toBe('old-access');
+    expect(historyReplace).not.toHaveBeenCalled();
+  });
+
+  it('迟到的鉴权失败不会用新员工身份重复旧请求', async () => {
+    request.mockImplementationOnce(async () => {
+      setSession({ accessToken: 'other-access', sessionId: 'other', expiresTime: '' });
+      return errBody(401, '旧会话结束');
+    });
+    const refresh = mockRefreshResponse(okBody({}));
+    await expect(apiRequest(URL)).rejects.toThrow('旧会话结束');
+    expect(refresh).not.toHaveBeenCalled();
+    expect(getAccessToken()).toBe('other-access');
+    expect(historyReplace).not.toHaveBeenCalled();
+  });
+
   it('账号被顶下线时把原因带到登录页', async () => {
     const kicked = '账号已在其它设备登录，当前会话已下线';
     request.mockResolvedValue(errBody(401, kicked));
@@ -197,6 +211,122 @@ describe('apiRequest', () => {
     mockRefreshResponse(errBody(401, '无效'));
 
     await expect(apiRequest(URL)).rejects.toThrow();
+    expect(historyReplace).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('二进制下载', () => {
+  it('先续期，再用新 token 下载，优先解码 UTF-8 文件名', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(errBody(401, '需要续期'), { status: 401 }))
+      .mockResolvedValueOnce(Response.json(okBody({ accessToken:'new', sessionId:'test-session' })))
+      .mockResolvedValueOnce(new Response('PDF', { headers: {
+        'Content-Disposition': "attachment; filename=\"test.pdf\"; filename*=UTF-8''%E5%90%88%E4%BD%9C.pdf",
+      } }));
+    vi.stubGlobal('fetch',fetchMock);
+    const file = await apiBlobRequest('/file');
+    expect(file.name).toBe('合作.pdf');
+    expect(await file.blob.text()).toBe('PDF');
+    expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe('Bearer new');
+  });
+
+  it('续期期间切换员工，终止原下载', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(errBody(401, '需要续期'), { status:401 }))
+      .mockImplementationOnce(async () => {
+        setSession({ accessToken:'other', sessionId:'other', expiresTime:'' });
+        return Response.json(okBody({ accessToken:'renewed-old', sessionId:'test-session' }));
+      });
+    vi.stubGlobal('fetch',fetchMock);
+    await expect(apiBlobRequest('/file')).rejects.toMatchObject({ code:401 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(getAccessToken()).toBe('other');
+    expect(historyReplace).not.toHaveBeenCalled();
+  });
+
+  it('编码异常时使用 ASCII 文件名', async () => {
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('', { headers:{
+      'Content-Disposition': "attachment; filename=\"report.xlsx\"; filename*=UTF-8''%FF",
+    } })));
+    expect((await apiBlobRequest('/file')).name).toBe('report.xlsx');
+  });
+
+  it('付款与 Excel 使用浏览器生成边界的 FormData', async () => {
+    const { requests } = await import('@/domains/finance/requests');
+    const { paymentExcel } = await import('@/domains/finance/excel');
+    request.mockResolvedValue(okBody(1));
+    const receipt = new File(['%PDF-'], 'receipt.pdf');
+    await requests.act(1,{ action:'pay', version:2, receipt },'key');
+    const options = request.mock.calls[0][1];
+    expect(options.headers).not.toHaveProperty('Content-Type');
+    expect(options.data.get('receipt')).toBe(receipt);
+    expect(JSON.parse(options.data.get('payload'))).toEqual({ action:'pay',version:2,requestId:'key' });
+    await paymentExcel.confirm(receipt,[2,3],'hash','checksum');
+    expect(request.mock.calls[1][1].data.getAll('rows')).toEqual(['[2,3]']);
+  });
+});
+
+
+describe('内联权限与取消', () => {
+  const info = { roles: [], permissions: [], isSuperAdmin: false, user: { nickname: '员工' }, menus: [] };
+  const payload = { accessToken: 'new', expiresTime: '', sessionId: 'test-session', permissionInfo: info };
+
+  it('权限只由匹配的会话消费一次，退出时清除', async () => {
+    const { refreshAccessToken, consumeInlinePermissionInfo } = await import('@/shared/api/authSession');
+    mockRefreshResponse(okBody(payload));
+    await refreshAccessToken();
+    expect(consumeInlinePermissionInfo('other')).toBeUndefined();
+    expect(consumeInlinePermissionInfo(payload.sessionId)).toEqual(info);
+    expect(consumeInlinePermissionInfo(payload.sessionId)).toBeUndefined();
+    await refreshAccessToken();
+    clearTokens();
+    expect(consumeInlinePermissionInfo(payload.sessionId)).toBeUndefined();
+  });
+
+  it('刷新恢复只请求 refresh-token', async () => {
+    vi.stubGlobal('document', { documentElement: {} });
+    try {
+      const { getInitialState } = await import('@/app');
+      clearTokens();
+      const fetch = mockRefreshResponse(okBody(payload));
+      expect(await getInitialState()).toMatchObject({ status: 'ready', permissionInfo: info });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch.mock.calls[0][0]).toBe('/admin-api/system/auth/refresh-token');
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('登录直接写入菜单，仅请求 login', async () => {
+    const { useAuth } = await import('@/domains/iam/hooks/useAuth');
+    let login!: ReturnType<typeof useAuth>['login'];
+    function Capture() { login = useAuth().login; return null; }
+    renderToStaticMarkup(createElement(Capture));
+    request.mockResolvedValue(okBody(payload));
+    await login({ email: 'staff', password: 'password' });
+    expect(model.setInitialState).toHaveBeenCalledWith(expect.objectContaining({ status: 'ready', permissionInfo: info }));
+    expect(model.refresh).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0]).toBe(LOGIN_URL);
+  });
+
+  it.each(['axios', 'fetch', 'signal'])('取消 %s 不提示、不续期、不跳登录', async mode => {
+    const controller = new AbortController();
+    const fetch = mockRefreshResponse(okBody({}));
+    vi.mocked(message.error).mockClear();
+    if (mode === 'signal') {
+      request.mockImplementation(async () => { controller.abort(); return errBody(401, '过期'); });
+    } else if (mode === 'axios') {
+      request.mockRejectedValue({ code: 'ERR_CANCELED', response: { status: 401 } });
+    } else {
+      fetch.mockRejectedValue(new DOMException('取消', 'AbortError'));
+    }
+    const send = mode === 'fetch' ? apiBlobRequest : apiRequest;
+    await expect(send(URL, { signal: controller.signal })).rejects.toSatisfy(isAbortError);
+    expect(fetch).toHaveBeenCalledTimes(mode === 'fetch' ? 1 : 0);
+    expect(message.error).not.toHaveBeenCalled();
     expect(historyReplace).not.toHaveBeenCalled();
   });
 });

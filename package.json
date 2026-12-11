@@ -2,25 +2,25 @@
   "name": "web-frontend",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@9.15.9",
   "description": "JUMOON 业务管理系统前端",
   "scripts": {
-    "dev": "max dev",
+    "dev": "node scripts/dev.mjs frontend",
+    "dev:all": "node scripts/dev.mjs all",
     "build": "max build",
-    "preview": "max preview",
     "setup": "max setup",
     "postinstall": "max setup",
-    "start": "npm run dev",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "test": "vitest run"
   },
   "dependencies": {
     "@ant-design/icons": "^5.6.1",
     "@ant-design/pro-components": "^2.8.6",
     "@umijs/max": "^4.4.11",
     "antd": "^5.24.2",
-    "axios": "^1.19.0",
+    "dayjs": "1.11.23",
     "echarts": "^6.1.0",
     "echarts-for-react": "^3.0.6",
+    "rc-picker": "4.11.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
