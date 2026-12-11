@@ -65,7 +65,7 @@ services:
     mem_limit: ${FRONTEND_MEM_LIMIT:-128m}
     ports: ["80:80", "443:443"]
     environment:
-      PROXY_CLIENT_IP: "$$remote_addr"
+      TRUST_PROXY_CLIENT_IP: "0"
       SERVER_NAME: ${SERVER_NAME:?server name required}
       PRIMARY_DOMAIN: ${PRIMARY_DOMAIN:?domain required}
       SSL_CERT_PATH: ${SSL_CERT_PATH:?certificate required}

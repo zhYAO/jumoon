@@ -45,8 +45,9 @@ jobs:
                 and (.[0].published | tostring) == "18443" and .[0].target == 443) and
               ([.services.db.ports, .services.backend.ports, .services.migrate.ports] | all(. == null)) and
               ([.services.frontend.mem_limit, .services.backend.mem_limit, .services.db.mem_limit, .services.migrate.mem_limit]
-                == [50331648, 301989888, 268435456, 201326592]) and
-              ([.services[] | .mem_limit == .memswap_limit] | all) and
+                | map(tonumber) == [50331648, 301989888, 268435456, 201326592]) and
+              ([.services[] | (.mem_limit | tonumber) == (.memswap_limit | tonumber)] | all) and
+              .services.frontend.environment.TRUST_PROXY_CLIENT_IP == "1" and
               .services.backend.environment.ARGON2_CONCURRENCY == "1" and
               .services.backend.environment.APP_ORIGIN == "https://uat.zimage.store"'
       - name: Validate the standalone UAT Nginx vhost

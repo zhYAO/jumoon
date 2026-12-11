@@ -65,7 +65,8 @@ def test_single_role_conflict_and_reserved_role(employee):
 
 def test_creation_authority_and_source(employee):
     client, db, headers = creator(employee, "bd")
-    body = payload()
+    role_id = db.scalar(text("SELECT id FROM iam_role WHERE code='bd'"))
+    body = payload(roleIds=[role_id])
     assert client.post(CREATE, json=body).status_code == 401
     assert client.post(CREATE, json=body, headers=headers).status_code == 403
     assert client.get(OPTIONS, params={"assignable": True}, headers=headers).status_code == 403

@@ -6,7 +6,7 @@ services:
     memswap_limit: 48m
     cpus: 0.15
     environment:
-      PROXY_CLIENT_IP: "$$http_x_real_ip"
+      TRUST_PROXY_CLIENT_IP: "1"
   backend:
     mem_limit: 288m
     memswap_limit: 288m

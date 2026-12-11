@@ -16,8 +16,8 @@ RUN pnpm build && \
 FROM ${NGINX_BASE}
 
 RUN nginx -V 2>&1 | grep -q -- '--with-http_gzip_static_module'
-ENV NGINX_ENVSUBST_FILTER='^(PROXY_CLIENT_IP|SERVER_NAME|PRIMARY_DOMAIN|SSL_CERT_PATH|SSL_KEY_PATH)$' \
-    PROXY_CLIENT_IP='$remote_addr' SERVER_NAME="jumoon.us www.jumoon.us" PRIMARY_DOMAIN=jumoon.us \
+ENV NGINX_ENVSUBST_FILTER='^(TRUST_PROXY_CLIENT_IP|SERVER_NAME|PRIMARY_DOMAIN|SSL_CERT_PATH|SSL_KEY_PATH)$' \
+    TRUST_PROXY_CLIENT_IP=0 SERVER_NAME="jumoon.us www.jumoon.us" PRIMARY_DOMAIN=jumoon.us \
     SSL_CERT_PATH=/etc/letsencrypt/live/jumoon.us/fullchain.pem \
     SSL_KEY_PATH=/etc/letsencrypt/live/jumoon.us/privkey.pem
 COPY nginx.conf /etc/nginx/templates/default.conf.template
