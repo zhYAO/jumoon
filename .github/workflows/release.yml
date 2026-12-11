@@ -165,6 +165,9 @@ jobs:
           tags: jumoon-frontend:${{ github.sha }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
+          # 关闭证明附件，确保推送产物是单平台 manifest，digest 可与本地镜像一一对应
+          provenance: false
+          sbom: false
       - name: Build backend
         uses: docker/build-push-action@v6
         with:
@@ -175,6 +178,8 @@ jobs:
           tags: jumoon-backend:${{ github.sha }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
+          provenance: false
+          sbom: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -211,7 +216,10 @@ jobs:
                  if length==1 then .[0].digest else error("ambiguous target platform") end' "$RUNNER_TEMP/manifest.json")
               docker buildx imagetools inspect "$repo@$digest" --raw > "$RUNNER_TEMP/manifest.json"
             fi
-            [[ $(jq -er .config.digest "$RUNNER_TEMP/manifest.json") == "$(docker image inspect -f '{{.Id}}' "$tag")" ]]
+            registry_config=$(jq -er .config.digest "$RUNNER_TEMP/manifest.json")
+            local_id=$(docker image inspect -f '{{.Id}}' "$tag")
+            echo "$service: manifest=$digest config=$registry_config local=$local_id"
+            [[ $registry_config == "$local_id" ]] || { echo "::error::$service config digest mismatch"; exit 1; }
             echo "$service=$repo@$digest" >> "$GITHUB_OUTPUT"
           done
       - name: Smoke test the two registry digests
