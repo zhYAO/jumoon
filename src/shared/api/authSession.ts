@@ -33,6 +33,7 @@ export function refreshAccessToken(): Promise<boolean> {
     if (!res.ok || body.code !== 0 || !body.data?.accessToken || !body.data.sessionId) {
       throw new Error(body.msg || t('common.networkError'));
     }
+    if (getSession() !== previous) return false;
     if (previous && body.data.sessionId !== previous.sessionId) return false;
     setSession(body.data);
     return true;

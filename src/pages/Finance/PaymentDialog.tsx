@@ -6,7 +6,7 @@ import styles from './index.less';
 import type { Dayjs } from 'dayjs';
 import { BeijingDatePicker } from '@/shared/components/BeijingDatePicker';
 import { formatBeijingTime, paymentTimestamp } from '@/shared/utils/beijingTime';
-import { downloadPaymentFile, readFile, requests, states, type ActionBody, type PaymentFilePurpose, type ProjectOption, type RequestDetail } from '@/domains/finance/requests';
+import { downloadPaymentFile, requests, states, type ActionBody, type PaymentFilePurpose, type ProjectOption, type RequestDetail } from '@/domains/finance/requests';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
 import PaymentForm, { AttachmentField, type FormFields } from './PaymentForm';
 
@@ -80,6 +80,10 @@ function Editor({ mode, detail, projects, close, saved, stale }: Props & { detai
   const [busy,setBusy] = useState(false);
   const running = useRef(false);
   const operation = useRef({ signature:'', key:'' });
+  function signature(value: unknown) {
+    return JSON.stringify(value, (_, item) => item instanceof File
+      ? { name:item.name, size:item.size, lastModified:item.lastModified } : item);
+  }
   function key(signature: string) {
     if (operation.current.signature !== signature) operation.current = { signature, key:crypto.randomUUID() };
     return operation.current.key;
@@ -96,13 +100,12 @@ function Editor({ mode, detail, projects, close, saved, stale }: Props & { detai
     finally { running.current = false; setBusy(false); }
   }
   function act(data: ActionBody) {
-    if (detail) return requests.act(detail.id,data,key(JSON.stringify(data)));
+    if (detail) return requests.act(detail.id,data,key(signature(data)));
   }
   function submit(values: FormFields) {
     void mutate(async () => {
-      const { attachment, ...rest } = values;
-      const payment = { ...rest, attachment:attachment ? await readFile(attachment) : undefined };
-      return detail ? act({ action:'resubmit',version:detail.version,payment }) : requests.create(payment,key(JSON.stringify(payment)));
+      const payment = values;
+      return detail ? act({ action:'resubmit',version:detail.version,payment }) : requests.create(payment,key(signature(payment)));
     });
   }
   const cancel = <Button type={mode === 'detail' ? 'primary' : 'default'} onClick={close} disabled={busy}>{mode === 'detail' ? '关闭' : '取消'}</Button>;
@@ -129,7 +132,7 @@ function Editor({ mode, detail, projects, close, saved, stale }: Props & { detai
         <Button disabled={busy} onClick={() => setReturning(true)}>退回补充</Button><Button type="primary" loading={busy} onClick={approve}>通过审核</Button></>)}
       {mode === 'withdraw' && <Button type="primary" loading={busy} onClick={() => mutate(async () => act({ action:'withdraw',version }))}>确认撤回</Button>}
       {mode === 'pay' && <Button type="primary" loading={busy} disabled={!paidAt} onClick={() => mutate(async () => {
-        return act({ action:'pay',version,paidAt:paymentTimestamp(paidAt!),receipt:receipt ? await readFile(receipt) : undefined });
+        return act({ action:'pay',version,paidAt:paymentTimestamp(paidAt!),receipt });
       })}>{busy ? '正在登记…' : '确认登记'}</Button>}</Space>}>
     {errorView}<PaymentRecord detail={detail} full={false} />
     {returning && <label>退回原因<Input.TextArea aria-label="退回原因" maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} /></label>}

@@ -1,9 +1,9 @@
 """Project payment lifecycle. A request lock serializes review, withdrawal and settlement."""
-import base64
+from contextlib import ExitStack
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Form, UploadFile, HTTPException, Query, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -12,7 +12,8 @@ from app.finance import PAYMENT_PAGE_SIZE, SCOPE
 from app.iam.auth import same_origin
 from app.iam.permissions import authorized_employee, employee_access, has_permission
 from app.iam.scope import has_all_payment_scope, visible_employees
-from app.payment_forms import Action, FileData, NewPayment, PaymentFields, digest
+from app.payment_forms import Action, NewPayment, PaymentFields, digest, parse_payload
+from app.payment_files import UPLOAD_LIMITS, check_file_fields, file_download, inspect_file, reader_lifetime, store_file
 
 router = APIRouter(prefix="/admin-api/finance/requests")
 CREATE, REVIEW = "finance:request:create", "finance:request:review"
@@ -98,32 +99,28 @@ def detail(rid:int,request:Request,db:Session=Depends(database)):
     row["hasPayeeInfo"]=bool(row["payeeInfo"])
     row["history"]=db.execute(text("""SELECT e.action,e.note,e.snapshot,e.created_at AS "createdAt",u.nickname AS actor
         FROM finance_request_event e JOIN iam_user u ON u.id=e.actor_id WHERE e.request_id=:id ORDER BY e.id"""),{"id":rid}).mappings().all()
-    row["files"]=db.execute(text("SELECT purpose,filename AS name FROM finance_request_file WHERE request_id=:id ORDER BY purpose"),{"id":rid}).mappings().all()
+    row["files"]=db.execute(text("SELECT rf.purpose,f.filename AS name FROM finance_request_file rf JOIN finance_file f ON f.id=rf.file_id WHERE rf.request_id=:id ORDER BY rf.purpose"),{"id":rid}).mappings().all()
     return {"code":0,"data":row,"msg":""}
 
 
 @router.get("/{rid:int}/file/{purpose}")
-def download(rid:int,purpose:Literal["receipt","cooperation"],request:Request,db:Session=Depends(database)):
-    params=reading_params(request,db)
-    visible_record(db,params,rid)
-    f=db.execute(text("SELECT filename,media_type,content FROM finance_request_file WHERE request_id=:id AND purpose=:purpose"),{"id":rid,"purpose":purpose}).one_or_none()
-    if not f:
-        raise HTTPException(404,"附件不存在")
-    return {"code":0,"data":{"name":f.filename,"type":f.media_type,"content":base64.b64encode(f.content).decode()},"msg":""}
-
-
-def store_file(db,rid,purpose,file: FileData | None):
-    if file is not None:
-        raw,mime=file.decoded()
-        db.execute(text("""INSERT INTO finance_request_file VALUES (:rid,:purpose,:name,:mime,:raw)
-            ON CONFLICT(request_id,purpose) DO UPDATE SET filename=excluded.filename,media_type=excluded.media_type,content=excluded.content"""),
-            {"rid":rid,"purpose":purpose,"name":file.name,"mime":mime,"raw":raw})
+def download(rid:int,purpose:Literal["receipt","cooperation"],request:Request,db:Session=Depends(database, scope="function"),
+             lifetime:ExitStack=Depends(reader_lifetime, scope="request")):
+    visible_record(db, reading_params(request, db), rid)
+    file = db.execute(text("""SELECT f.id, f.filename, f.media_type, f.size_bytes,
+        (SELECT count(*) FROM finance_file_chunk WHERE file_id=f.id) AS chunk_count
+        FROM finance_request_file rf JOIN finance_file f ON rf.file_id=f.id
+        WHERE rf.request_id=:id AND rf.purpose=:purpose FOR SHARE OF f"""),
+        {"id": rid, "purpose": purpose}).one_or_none()
+    if file is None:
+        raise HTTPException(404, "附件不存在")
+    return file_download(request, file, lifetime)
 
 
 def payment_values(db,data:PaymentFields):
     if not db.scalar(text("SELECT id FROM finance_project WHERE id=:id FOR KEY SHARE"),{"id":data.projectId}):
         raise HTTPException(422,"项目不存在")
-    return data.model_dump(exclude={"attachment","requestId"})
+    return data.model_dump(exclude={"requestId"})
 
 
 def new_request(db,fields,applicant,number,state="pending"):
@@ -151,14 +148,16 @@ def record(db,rid,actor,action,key=None,fingerprint=None,note=""):
         {"rid":rid,"actor":actor,"action":LABELS[action],"note":note,"revision":action in ("create","resubmit"),"key":key,"digest":fingerprint})
 
 
-@router.post("/create",dependencies=[Depends(same_origin)])
-def create(data:NewPayment,request:Request,db:Session=Depends(database)):
+@router.post("/create",dependencies=[Depends(same_origin), Depends(check_file_fields)], **UPLOAD_LIMITS)
+def create(request:Request, payload:str=Form(...), attachment:UploadFile | None=File(None), db:Session=Depends(database)):
+    data = parse_payload(NewPayment, payload)
     actor=employee_access(request,db,CREATE)
-    fingerprint=digest(data)
+    meta = inspect_file(attachment, "达人合作截图")
+    fingerprint=digest(data, meta)
     rid=previous_result(db,actor.id,data.requestId,fingerprint)
     if rid is None:
         rid=new_request(db,payment_values(db,data),actor.id,"PR-"+uuid4().hex[:16].upper())
-        store_file(db,rid,"cooperation",data.attachment)
+        store_file(db,rid,"cooperation",attachment, meta)
         record(db,rid,actor.id,"create",data.requestId,fingerprint)
     db.commit()
     return {"code":0,"data":rid,"msg":""}
@@ -170,11 +169,18 @@ def settle(db,rid,actor,paid_at):
          :actor,currency,amount,method,:paid FROM finance_request WHERE id=:id"""),{"id":rid,"actor":actor,"paid":paid_at})
 
 
-@router.put("/{rid:int}/action",dependencies=[Depends(same_origin)])
-def transition(rid:int,data:Action,request:Request,db:Session=Depends(database)):
+@router.put("/{rid:int}/action",dependencies=[Depends(same_origin), Depends(check_file_fields)], **UPLOAD_LIMITS)
+def transition(rid:int, request:Request, payload:str=Form(...), attachment:UploadFile | None=File(None),
+               receipt:UploadFile | None=File(None), db:Session=Depends(database)):
+    data = parse_payload(Action, payload)
     reviewing=data.action in ("return","approve","pay")
     actor,info=authorized_employee(request,db,REVIEW if reviewing else CREATE)
-    fingerprint=digest(data)
+    if attachment is not None and data.action != "resubmit":
+        raise HTTPException(422, "仅修改并重提时可上传达人合作截图")
+    if receipt is not None and data.action != "pay":
+        raise HTTPException(422, "仅登记付款时可上传付款凭证")
+    meta = inspect_file(receipt, "付款凭证") if receipt else inspect_file(attachment, "达人合作截图")
+    fingerprint=digest(data, meta)
     if previous_result(db,actor.id,data.requestId,fingerprint,rid):
         return {"code":0,"data":rid,"msg":""}
     row=db.execute(text("SELECT applicant_id,state,version FROM finance_request WHERE id=:id FOR UPDATE"),{"id":rid}).one_or_none()
@@ -195,10 +201,10 @@ def transition(rid:int,data:Action,request:Request,db:Session=Depends(database))
         db.execute(text("""UPDATE finance_request SET project_id=:projectId,creator_name=:creatorName,amount=:amount,
             currency=:currency,method=:method,payee_info=:payeeInfo,country=:country,urgent=:urgent,
             cooperation_month=:cooperationMonth,remark=:remark WHERE id=:id"""),{**values,"id":rid})
-        store_file(db,rid,"cooperation",data.payment.attachment)
+        store_file(db,rid,"cooperation",attachment, meta)
     if data.action=="pay":
         settle(db,rid,actor.id,data.paidAt)
-        store_file(db,rid,"receipt",data.receipt)
+        store_file(db,rid,"receipt",receipt, meta)
     db.execute(text("UPDATE finance_request SET state=:state,version=version+1 WHERE id=:id"),{"id":rid,"state":next_state})
     record(db,rid,actor.id,data.action,data.requestId,fingerprint,data.reason.strip() if data.action=="return" else "")
     db.commit()

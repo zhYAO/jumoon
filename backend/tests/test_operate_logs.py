@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 from uuid import uuid4
 
@@ -98,23 +99,27 @@ def test_payment_lifecycle_appears_in_operation_log_without_private_payloads(emp
     payment = {"projectId": project, "creatorName": "验收收款人", "amount": "12.30", "currency": "USD",
                "method": "Bank", "payeeInfo": "PRIVATE-ACCOUNT-AUDIT", "remark": "PRIVATE-SNAPSHOT-AUDIT"}
     creation = {**payment, "requestId": str(uuid4())}
-    response = client.post(REQUESTS + "/create", headers=operator, json=creation)
+    response = client.post(REQUESTS + "/create", headers=operator, files={"payload":(None,json.dumps(creation))})
     assert response.status_code == 200, response.text
     request_id = response.json()["data"]
-    assert client.post(REQUESTS + "/create", headers=operator, json=creation).json()["data"] == request_id
+    assert client.post(REQUESTS + "/create", headers=operator, files={"payload":(None,json.dumps(creation))}).json()["data"] == request_id
     path = f"{REQUESTS}/{request_id}"
     number = client.get(path, headers=operator).json()["data"]["applicationNo"]
 
     def action(headers, action_name, version, **fields):
         payload = {"requestId": str(uuid4()), "action": action_name, "version": version, **fields}
-        return client.put(path + "/action", headers=headers, json=payload)
+        receipt = payload.pop("receipt", None)
+        files = {"payload":(None,json.dumps(payload))}
+        if receipt:
+            files["receipt"] = receipt
+        return client.put(path + "/action", headers=headers, files=files)
 
     assert action(finance, "return", 1, reason="PRIVATE-RETURN-AUDIT").status_code == 200
     assert action(operator, "resubmit", 2, payment=payment).status_code == 200
     assert action(finance, "approve", 3).status_code == 200
     assert action(finance, "approve", 3).status_code == 409
     paid_at = db.scalar(text("SELECT now()")) - timedelta(minutes=1)
-    receipt = {"name": "PRIVATE-RECEIPT-AUDIT.pdf", "content": "JVBERi0xLjQK"}
+    receipt = ("PRIVATE-RECEIPT-AUDIT.pdf", b"%PDF-private-audit")
     assert action(finance, "pay", 4, paidAt=paid_at.isoformat(), receipt=receipt).status_code == 200
 
     def page(**params):
@@ -146,7 +151,7 @@ def test_payment_lifecycle_appears_in_operation_log_without_private_payloads(emp
     legacy = client.get(LOG + "/get", headers=manager, params={"id": log_id}).json()["data"]
     assert (legacy["moduleCode"], legacy["target"]) == ("user", operator_login["email"])
 
-    secrets = ["PRIVATE-ACCOUNT-AUDIT", "PRIVATE-SNAPSHOT-AUDIT", "PRIVATE-RETURN-AUDIT", receipt["name"], receipt["content"]]
+    secrets = ["PRIVATE-ACCOUNT-AUDIT", "PRIVATE-SNAPSHOT-AUDIT", "PRIVATE-RETURN-AUDIT", receipt[0], receipt[1].decode()]
     for row in history["list"]:
         response = client.get(LOG + "/get", headers=manager, params={"id": row["id"], "module": "payment"})
         assert response.status_code == 200, response.text
@@ -171,9 +176,12 @@ def test_imported_payment_event_remains_available_in_historical_audit_queries(em
               "creatorName": "验收收款人", "amount": "19.20", "currency": "USD", "method": "Wise",
               "state": "待审核", "payeeInfo": "PRIVATE-IMPORT-ACCOUNT"}
     file = workbook("PRIVATE-IMPORT-FILENAME", [record])
-    payload = {"name": file["name"], "content": file["content"], "rows": [2]}
+    filename = "PRIVATE-IMPORT-FILENAME.xlsx"
+    files = {"file":(filename,file.body)}
+    payload = client.post("/admin-api/finance/excel/preview",headers=finance,files=files).json()["data"]
+    payload["rows"] = "[2]"
     for expected in ("pending", "skip"):
-        confirmation = client.post(IMPORT_CONFIRM, headers=finance, json=payload)
+        confirmation = client.post(IMPORT_CONFIRM, headers=finance, files=files, data=payload)
         assert confirmation.status_code == 200, confirmation.text
         assert confirmation.json()["data"][0]["outcome"] == expected
 
@@ -194,4 +202,4 @@ def test_imported_payment_event_remains_available_in_historical_audit_queries(em
     detail = client.get(LOG + "/get", headers=admin, params={"id": row["id"], "module": "payment"})
     assert detail.status_code == 200
     assert detail.json()["data"]["projectName"] == project
-    assert record["payeeInfo"] not in detail.text and file["name"] not in detail.text
+    assert record["payeeInfo"] not in detail.text and filename not in detail.text

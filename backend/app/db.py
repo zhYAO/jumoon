@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import os
 
 from sqlalchemy import create_engine
@@ -11,3 +12,8 @@ if engine.dialect.name != "postgresql":
 def database():
     with Session(engine) as db:
         yield db
+
+
+def open_database(request):
+    provider = request.app.dependency_overrides.get(database, database)
+    return contextmanager(provider)()

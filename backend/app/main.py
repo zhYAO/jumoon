@@ -3,7 +3,8 @@ import logging
 from time import perf_counter
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
+from starlette.exceptions import HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -36,6 +37,9 @@ async def request_metadata(request: Request, call_next):
     try:
         response = await call_next(request)
         status = response.status_code
+        # Starlette's Content-Length fast path sends a plain response outside exception handlers.
+        if status == 413 and response.headers.get("content-type", "").startswith("text/plain"):
+            response = await http_error(request, HTTPException(413))
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Request-ID"] = request_id
         return response
@@ -51,7 +55,12 @@ async def request_metadata(request: Request, call_next):
 
 @app.exception_handler(HTTPException)
 async def http_error(request, error):
-    return JSONResponse({"code": error.status_code, "msg": error.detail, "data": None},
+    msg = error.detail
+    if error.status_code == 413 and msg != "文件不能超过 25 MiB" and msg != "工作簿不能超过 15 MiB":
+        msg = "请求体超过上限，请减小上传文件"
+    elif error.status_code == 400 and request.url.path.startswith("/admin-api/finance/") and str(msg).isascii():
+        msg = "上传表单格式有误，或字段数量、大小超过上限"
+    return JSONResponse({"code": error.status_code, "msg": msg, "data": None},
                         status_code=error.status_code)
 
 

@@ -26,7 +26,7 @@ type RequestOptions = Record<string, any> & {
   skipErrorToast?: boolean;
 };
 
-type Attempt<T> = { res?: ApiResult<T>; unauthorized: boolean };
+type Attempt<T> = { res?: ApiResult<T | null>; unauthorized: boolean };
 
 async function call<T>(url: string, options?: Record<string, any>) {
   const headers = { ...(['POST', 'PUT', 'PATCH', 'DELETE'].includes(options?.method?.toUpperCase()) ? csrfHeaders : {}), ...(options?.headers || {}) };
@@ -43,7 +43,7 @@ function fail<T>(res: ApiResult<T> | undefined, skipToast?: boolean): never {
   throw err;
 }
 
-function unwrap<T>(res: ApiResult<T> | undefined, skipToast?: boolean): T {
+function unwrap<T>(res: ApiResult<T | null> | undefined, skipToast?: boolean): T {
   if (!res || typeof res.code !== 'number' || res.code !== 0) {
     fail(res, skipToast);
   }
@@ -77,8 +77,12 @@ async function attempt<T>(
  */
 export async function apiRequest<T>(url: string, options?: RequestOptions): Promise<T> {
   const { skipErrorToast, ...rest } = options || {};
+  return withSessionRetry(url, () => attempt<T>(url, rest, skipErrorToast), skipErrorToast);
+}
+
+async function withSessionRetry<T>(url: string, send: () => Promise<Attempt<T>>, skipErrorToast?: boolean): Promise<T> {
   const sessionId = getSession()?.sessionId;
-  const first = await attempt<T>(url, rest, skipErrorToast);
+  const first = await send();
   if (!first.unauthorized) {
     return unwrap<T>(first.res, skipErrorToast);
   }
@@ -88,7 +92,7 @@ export async function apiRequest<T>(url: string, options?: RequestOptions): Prom
     throw new ApiError(reason, UNAUTHORIZED_CODE);
   }
   if (sessionId && await refreshAccessToken() && sessionId === getSession()?.sessionId) {
-    const retry = await attempt<T>(url, rest, skipErrorToast);
+    const retry = await send();
     if (!retry.unauthorized) {
       return unwrap<T>(retry.res, skipErrorToast);
     }
@@ -96,6 +100,43 @@ export async function apiRequest<T>(url: string, options?: RequestOptions): Prom
 
   if (sessionId === getSession()?.sessionId) redirectToLogin(reason);
   throw new ApiError(reason, UNAUTHORIZED_CODE);
+}
+
+type Download = { blob: Blob; name: string };
+
+function downloadName(header: string) {
+  const encoded = /(?:^|;)\s*filename\*=UTF-8''([^;]+)/i.exec(header)?.[1];
+  if (encoded) {
+    try { return decodeURIComponent(encoded.trim()); } catch { /* Read the ASCII fallback. */ }
+  }
+  const plain = /(?:^|;)\s*filename=(?:"([^"]+)"|([^;]+))/i.exec(header);
+  return plain?.[1] || plain?.[2]?.trim() || 'download';
+}
+
+export function apiBlobRequest(url: string, options: { params?: Record<string, unknown>; skipErrorToast?: boolean } = {}) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(options.params || {})) {
+    if (value != null) query.set(key, String(value));
+  }
+  return withSessionRetry<Download>(url, async () => {
+    const token = getSession()?.accessToken;
+    let response: Response;
+    try {
+      response = await fetch(query.size ? url + '?' + query : url, {
+        credentials: 'same-origin', headers: token ? { Authorization: 'Bearer ' + token } : {},
+      });
+    } catch {
+      return fail({ code: -1, data: null, msg: t('common.networkError') }, options.skipErrorToast);
+    }
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      return { unauthorized: response.status === 401, res: {
+        code: error?.code ?? response.status, msg: error?.msg || t('common.requestFailed'), data: null,
+      } };
+    }
+    const data = { blob: await response.blob(), name: downloadName(response.headers.get('Content-Disposition') || '') };
+    return { unauthorized: false, res: { code: 0, data, msg: '' } };
+  }, options.skipErrorToast);
 }
 
 function bindUnhandledRejectionGuard() {

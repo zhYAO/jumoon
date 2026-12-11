@@ -1,10 +1,17 @@
-import { Alert, Col, Form, Input, InputNumber, Row, Select } from 'antd';
+import { Alert, Col, Form, Input, InputNumber, Row, Select, message } from 'antd';
 import { currencies, methods, type PaymentFields, type ProjectOption, type RequestDetail } from '@/domains/finance/requests';
 
 const required = [{ required: true, message: '请填写此项' }];
 export function AttachmentField({ value, onChange }: { value?: File; onChange?: (file?: File) => void }) {
   return <input type="file" aria-label="添加附件" accept=".png,.jpg,.jpeg,.pdf" title={value?.name}
-    onChange={event => onChange?.(event.target.files?.[0])} />;
+    onChange={event => {
+      const file = event.target.files?.[0];
+      if (file && file.size > 25 * 1024 * 1024) {
+        message.error('文件不能超过 25 MiB');
+        event.target.value = '';
+        onChange?.(undefined);
+      } else onChange?.(file);
+    }} />;
 }
 export type FormFields = Omit<PaymentFields, 'attachment'> & { attachment?: File };
 

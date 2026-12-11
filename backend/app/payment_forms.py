@@ -1,5 +1,7 @@
 """Validated inputs shared by the employee form and Excel import."""
-import base64
+import json
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
@@ -19,28 +21,6 @@ FILE_ERRORS = {
 }
 
 
-class FileData(BaseModel):
-    name: Text
-    content: str = Field(repr=False)
-
-    def decoded(self):
-        try:
-            raw = base64.b64decode(self.content, validate=True)
-        except ValueError:
-            raise PydanticCustomError("payment_file_content", FILE_ERRORS["payment_file_content"])
-        for prefix, mime, extensions in [(b"%PDF-", "application/pdf", (".pdf",)),
-            (bytes.fromhex("89504e470d0a1a0a"), "image/png", (".png",)),
-            (bytes.fromhex("ffd8ff"), "image/jpeg", (".jpg",".jpeg"))]:
-            if raw.startswith(prefix) and self.name.lower().endswith(extensions):
-                return raw,mime
-        raise PydanticCustomError("payment_file_format", FILE_ERRORS["payment_file_format"])
-
-    @model_validator(mode="after")
-    def check(self):
-        self.decoded()
-        return self
-
-
 class PaymentFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
     projectId: int = Field(gt=0)
@@ -53,7 +33,6 @@ class PaymentFields(BaseModel):
     urgent: bool = False
     cooperationMonth: str = Field(default="",pattern=r"^(?:\d{4}-(?:0[1-9]|1[0-2]))?$")
     remark: str = Field(default="",max_length=1000)
-    attachment: FileData | None = None
 
 
 class NewPayment(PaymentFields):
@@ -68,7 +47,6 @@ class Action(BaseModel):
     reason: str = Field(default="",max_length=1000)
     payment: PaymentFields | None = None
     paidAt: AwareDatetime | None = None
-    receipt: FileData | None = None
 
     @field_validator("paidAt")
     @classmethod
@@ -85,7 +63,7 @@ class Action(BaseModel):
             raise ValueError("重提需要完整的付款资料")
         if self.action == "pay" and self.paidAt is None:
             raise PydanticCustomError("payment_time_required", "请选择付款完成时间")
-        if self.action != "pay" and (self.paidAt is not None or self.receipt is not None):
+        if self.action != "pay" and self.paidAt is not None:
             raise ValueError("请核对付款登记资料")
         return self
 
@@ -112,5 +90,14 @@ def validation_message(errors) -> str | None:
     return None
 
 
-def digest(form: BaseModel) -> str:
-    return sha256(form.model_dump_json().encode()).hexdigest()
+def parse_payload(model, payload):
+    try:
+        return model.model_validate_json(payload)
+    except ValidationError as error:
+        raise RequestValidationError([{**err, "loc": ("body", *err["loc"])}
+                                      for err in error.errors(include_input=False)]) from error
+
+
+def digest(form, file_meta):
+    payload = [form.model_dump(mode="json"), file_meta]
+    return sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()

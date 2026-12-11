@@ -16,7 +16,7 @@ vi.mock('antd', () => ({
   message: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
 
-import { apiRequest, isApiError } from '@/shared/api/client';
+import { apiBlobRequest, apiRequest, isApiError } from '@/shared/api/client';
 import { clearTokens, getAccessToken, setSession, takeLogoutReason } from '@/shared/utils/storage';
 
 const URL = '/admin-api/system/user/page';
@@ -204,5 +204,57 @@ describe('apiRequest', () => {
 
     await expect(apiRequest(URL)).rejects.toThrow();
     expect(historyReplace).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('二进制下载', () => {
+  it('先续期，再用新 token 下载，优先解码 UTF-8 文件名', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(errBody(401, '需要续期'), { status: 401 }))
+      .mockResolvedValueOnce(Response.json(okBody({ accessToken:'new', sessionId:'test-session' })))
+      .mockResolvedValueOnce(new Response('PDF', { headers: {
+        'Content-Disposition': "attachment; filename=\"test.pdf\"; filename*=UTF-8''%E5%90%88%E4%BD%9C.pdf",
+      } }));
+    vi.stubGlobal('fetch',fetchMock);
+    const file = await apiBlobRequest('/file');
+    expect(file.name).toBe('合作.pdf');
+    expect(await file.blob.text()).toBe('PDF');
+    expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe('Bearer new');
+  });
+
+  it('续期期间切换员工，终止原下载', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(errBody(401, '需要续期'), { status:401 }))
+      .mockImplementationOnce(async () => {
+        setSession({ accessToken:'other', sessionId:'other', expiresTime:'' });
+        return Response.json(okBody({ accessToken:'renewed-old', sessionId:'test-session' }));
+      });
+    vi.stubGlobal('fetch',fetchMock);
+    await expect(apiBlobRequest('/file')).rejects.toMatchObject({ code:401 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(getAccessToken()).toBe('other');
+    expect(historyReplace).not.toHaveBeenCalled();
+  });
+
+  it('编码异常时使用 ASCII 文件名', async () => {
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('', { headers:{
+      'Content-Disposition': "attachment; filename=\"report.xlsx\"; filename*=UTF-8''%FF",
+    } })));
+    expect((await apiBlobRequest('/file')).name).toBe('report.xlsx');
+  });
+
+  it('付款与 Excel 使用浏览器生成边界的 FormData', async () => {
+    const { requests } = await import('@/domains/finance/requests');
+    const { paymentExcel } = await import('@/domains/finance/excel');
+    request.mockResolvedValue(okBody(1));
+    const receipt = new File(['%PDF-'], 'receipt.pdf');
+    await requests.act(1,{ action:'pay', version:2, receipt },'key');
+    const options = request.mock.calls[0][1];
+    expect(options.headers).not.toHaveProperty('Content-Type');
+    expect(options.data.get('receipt')).toBe(receipt);
+    expect(JSON.parse(options.data.get('payload'))).toEqual({ action:'pay',version:2,requestId:'key' });
+    await paymentExcel.confirm(receipt,[2,3],'hash','checksum');
+    expect(request.mock.calls[1][1].data.getAll('rows')).toEqual(['[2,3]']);
   });
 });

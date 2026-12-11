@@ -9,6 +9,7 @@ dependencies = [
     "fastapi>=0.120,<1",
     "openpyxl>=3.1,<4",
     "psycopg[binary]>=3.2,<4",
+    "python-multipart>=0.0.20,<1",
     "sqlalchemy>=2,<3",
     "uvicorn>=0.35,<1",
 ]
@@ -22,5 +23,5 @@ testpaths = ["tests"]
 
 [[tool.uv.index]]
 name = "pypi-mirror"
-url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+url = "https://pypi.org/simple"
 default = true

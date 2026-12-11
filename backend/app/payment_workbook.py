@@ -1,17 +1,19 @@
 """Excel columns used by the payment template, import and export."""
-import base64
+from copy import copy
+from hashlib import sha256
+from zlib import error as ZlibError
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from io import BytesIO
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile, ZipFile, ZIP_STORED, ZIP_DEFLATED
 from xml.etree.ElementTree import ParseError
 from defusedxml.common import DefusedXmlException
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
+from app.payment_files import CHUNK, download_headers
 from openpyxl import Workbook, load_workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.utils.exceptions import InvalidFileException
-from pydantic import BaseModel, Field
 
 COLUMNS = {
     "number":"申请编号", "project":"项目名称", "applicant":"原发起人", "creatorName":"收款人",
@@ -25,9 +27,42 @@ MAX_ROWS = 5000
 SHEET_NAME = "付款明细表"
 
 
-class WorkbookFile(BaseModel):
-    name: str = Field(max_length=255)
-    content: str = Field(repr=False)
+def upload_sha256(file):
+    checksum = sha256()
+    size = 0
+    file.file.seek(0)
+    while block := file.file.read(CHUNK):
+        size += len(block)
+        if size > 15 * CHUNK:
+            raise HTTPException(413, "工作簿不能超过 15 MiB")
+        checksum.update(block)
+    file.file.seek(0)
+    return checksum.hexdigest()
+
+
+def check_archive(archive):
+    members = archive.infolist()
+    if len(members) > 200:
+        raise HTTPException(422, "工作簿内部文件不能超过 200 个")
+    limit = 64 * CHUNK
+    if sum(info.file_size for info in members) > limit:
+        raise HTTPException(422, "工作簿解压后不能超过 64 MiB")
+    total = 0
+    for info in members:
+        if info.compress_type not in (ZIP_STORED, ZIP_DEFLATED):
+            raise HTTPException(422, "工作簿压缩格式无效")
+        # ZipExtFile normally truncates output at the untrusted declared size.
+        probe = copy(info)
+        probe.file_size = limit + CHUNK + 1
+        actual = 0
+        with archive.open(probe) as member:
+            while block := member.read(CHUNK):
+                actual += len(block)
+                total += len(block)
+                if total > limit:
+                    raise HTTPException(422, "工作簿解压后不能超过 64 MiB")
+        if actual != info.file_size:
+            raise HTTPException(422, "工作簿条目大小无效")
 
 
 def workbook(name, rows):
@@ -51,19 +86,16 @@ def workbook(name, rows):
         sheet.append(values)
     stream = BytesIO()
     book.save(stream)
-    return {"name": name+".xlsx", "type": MIME, "content": base64.b64encode(stream.getvalue()).decode()}
+    return Response(stream.getvalue(), media_type=MIME, headers=download_headers(name + ".xlsx"))
 
 
 def rows_from_upload(file):
-    if not file.name.lower().endswith(".xlsx"):
+    if not (file.filename or "").lower().endswith(".xlsx"):
         raise HTTPException(422, "请选择 .xlsx 付款明细表")
     try:
-        raw = base64.b64decode(file.content,validate=True)
-        with ZipFile(BytesIO(raw)) as archive:
-            members = archive.infolist()
-            if len(members) > 200:
-                raise HTTPException(422,"工作簿内部文件过多，请拆分付款明细表")
-        book = load_workbook(BytesIO(raw),read_only=True,data_only=False,keep_links=False)
+        with ZipFile(file.file) as archive:
+            check_archive(archive)
+        book = load_workbook(file.file,read_only=True,data_only=False,keep_links=False)
         try:
             # 兼容此前下载的模板，结果显示实际工作表名，便于定位原表行。
             title = next((name for name in (SHEET_NAME, "付款汇总") if name in book.sheetnames), None)
@@ -91,5 +123,5 @@ def rows_from_upload(file):
             book.close()
     except HTTPException:
         raise
-    except (ValueError,TypeError,KeyError,IndexError,InvalidFileException,ParseError,DefusedXmlException,BadZipFile,OSError,EOFError,ArithmeticError):
+    except (RuntimeError,ZlibError,ValueError,TypeError,KeyError,IndexError,InvalidFileException,ParseError,DefusedXmlException,BadZipFile,OSError,EOFError,ArithmeticError):
         raise HTTPException(422,"无法读取付款明细表，请检查文件格式")

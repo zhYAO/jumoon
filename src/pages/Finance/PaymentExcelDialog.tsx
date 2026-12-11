@@ -3,13 +3,14 @@ import { Alert, Button, Descriptions, Modal, Space, Spin, Table } from 'antd';
 import { useMemo, useRef, useState } from 'react';
 import { paymentExcel, type ExcelRow, type ExportFilters } from '@/domains/finance/excel';
 import styles from './index.less';
-import { readFile, saveFile, states, type Attachment } from '@/domains/finance/requests';
+import { saveFile, states } from '@/domains/finance/requests';
 
 type Props = { mode:'import'|'export'; filters:ExportFilters; project?:string; close:()=>void; saved?:()=>void };
 export default function PaymentExcelDialog({ mode,filters,project,close,saved }: Props) {
   useDialogFocus();
-  const [file,setFile] = useState<Attachment>();
+  const [file,setFile] = useState<File>();
   const [rows,setRows] = useState<ExcelRow[]>();
+  const [preview,setPreview] = useState<Awaited<ReturnType<typeof paymentExcel.preview>>>();
   const [done,setDone] = useState(false);
   const [activity,setActivity] = useState('');
   const busy = Boolean(activity);
@@ -36,13 +37,16 @@ export default function PaymentExcelDialog({ mode,filters,project,close,saved }:
   }, [rows]);
   return <Modal open centered className={done ? `jumoon-dialog ${styles.importResult}` : 'jumoon-dialog'}
     styles={{ mask:{ background:'rgba(27,33,68,.4)' } }} width={rows ? 920 : 764} title={title} onCancel={close} closable={!busy} keyboard={!busy} maskClosable={!busy}
-    footer={<Space>{!done && <Button disabled={busy} onClick={rows ? () => { setRows(undefined);setError(''); } : close}>{rows ? '返回上传' : '取消'}</Button>}
+    footer={<Space>{!done && <Button disabled={busy} onClick={rows ? () => { setRows(undefined);setPreview(undefined);setError(''); } : close}>{rows ? '返回上传' : '取消'}</Button>}
       {exporting ? <Button type="primary" disabled={busy} onClick={() => run('正在导出付款明细表…', async () => { saveFile(await paymentExcel.export(filters));close(); })}>导出付款明细表</Button>
       : done ? <Button type="primary" onClick={close}>完成</Button> : rows ?
         <Button type="primary" disabled={!eligibleRows.length || busy} onClick={() => run('正在上传并导入…', async () => {
-          if (!file) return;setRows(await paymentExcel.confirm(file,eligibleRows));setDone(true);saved?.();
+          if (!file || !preview) return;
+          setRows(await paymentExcel.confirm(file,eligibleRows,preview.fileSha256,preview.attributionChecksum));setDone(true);saved?.();
         })}>确认导入</Button> :
-        <Button type="primary" disabled={!file || busy} onClick={() => run('正在上传并校验…', async () => { if(file) setRows(await paymentExcel.preview(file)); })}>预览并校验</Button>}</Space>}>
+        <Button type="primary" disabled={!file || busy} onClick={() => run('正在上传并校验…', async () => { if (!file) return;
+          const result = await paymentExcel.preview(file);
+          setPreview(result); setRows(result.rows); })}>预览并校验</Button>}</Space>}>
     {activity && <div role="status"><Space><Spin size="small" />{activity}</Space></div>}
     {error && <Alert type="error" showIcon message={error} />}
     {exporting ? <Descriptions title="当前导出范围" items={[
@@ -55,10 +59,11 @@ export default function PaymentExcelDialog({ mode,filters,project,close,saved }:
     ]} /> : !rows ? <Space direction="vertical"><strong>选择付款明细表</strong><p>支持 .xlsx，可选择模板或之前导出的付款明细表。</p>
       {file && <span>{file.name}</span>}
       <input type="file" accept=".xlsx" aria-label="选择付款明细表" disabled={busy} onChange={e => {
-        const selection = e.target.files?.[0];setFile(undefined);
+        const selection = e.target.files?.[0];setFile(undefined); setPreview(undefined); setRows(undefined);
         if (selection) void run('正在读取文件…', async () => {
           if (!selection.name.toLowerCase().endsWith('.xlsx')) throw new Error('请选择 .xlsx 付款明细表');
-          setFile(await readFile(selection));
+          if (selection.size > 15 * 1024 * 1024) throw new Error('工作簿不能超过 15 MiB');
+          setFile(selection);
         });
       }} /><Button type="link" disabled={busy} onClick={() => run('正在下载模板…', async () => saveFile(await paymentExcel.template()))}>下载付款明细表模板</Button>
       <p>待审核行进入财务待办。已付款行须填写付款完成时间，并计入项目支出。重复编号会跳过。</p></Space> :
