@@ -22,6 +22,8 @@ mkdir "$SMOKE_DIR/certs"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=portal' \
   -addext 'subjectAltName=DNS:portal' -keyout "$SMOKE_DIR/certs/privkey.pem" \
   -out "$SMOKE_DIR/certs/fullchain.pem" 2>/dev/null
+# The client runs as uid 10001. Only the ephemeral public certificate is mounted there.
+chmod 0644 "$SMOKE_DIR/certs/fullchain.pem"
 # All HTTP traffic remains on an internal Docker network.
 sed 's|http://127.0.0.1:18443;|http://app:8000;|' ops/uat/uat.zimage.store.conf > "$SMOKE_DIR/site.conf"
 compose --profile migration config --format json | jq -e --arg stack "$stack" '

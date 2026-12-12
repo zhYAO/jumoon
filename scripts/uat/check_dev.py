@@ -13,6 +13,7 @@ def probe(path, accept):
         # Umi only serves the SPA entry to HTML-capable requests.
         conn.request("GET", path, headers={"Accept": accept})
         response = conn.getresponse()
+        response.read()
         return response.status, response.headers.get_content_type()
     except OSError:
         return None

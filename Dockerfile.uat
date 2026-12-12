@@ -29,8 +29,10 @@ USER 10001:10001
 ENV TARGET_REV=0017_employee_deletion
 RUN test "$(alembic heads)" = "$TARGET_REV (head)" && test -s dist/index.html
 ARG GIT_SHA
-RUN python -c 'import os, re, sys; sys.exit(not re.fullmatch("[0-9a-f]{40}", os.environ["GIT_SHA"]))'
+ARG HOST_CONFIG_SHA
+RUN python -c 'import os, re, sys; sys.exit(not (re.fullmatch("[0-9a-f]{40}", os.environ["GIT_SHA"]) and re.fullmatch("[0-9a-f]{64}", os.environ["HOST_CONFIG_SHA"])))'
 ENV CURRENT_SHA=${GIT_SHA}
 LABEL org.opencontainers.image.revision=${GIT_SHA}
+LABEL io.jumoon.uat.host=${HOST_CONFIG_SHA}
 EXPOSE 8000
 CMD ["uvicorn", "site_entry:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]

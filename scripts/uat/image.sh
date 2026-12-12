@@ -18,7 +18,9 @@ else
     registry:3@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5)
   repo="$(docker port "$registry_id" 5000/tcp)/jumoon/app"
 fi
+host_sha=$(cat ops/uat/{release.py,compose.uat.yaml,uat.zimage.store.conf} | sha256sum | cut -d' ' -f1)
 docker buildx build --platform linux/amd64 -f Dockerfile.uat --build-arg "GIT_SHA=$GITHUB_SHA" \
+  --build-arg "HOST_CONFIG_SHA=$host_sha" \
   --tag "$repo:$GITHUB_SHA" --push --provenance=false --metadata-file "$tmp/image.json" .
 digest=$(jq -er '."containerimage.digest"' "$tmp/image.json")
 [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
