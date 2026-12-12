@@ -1,5 +1,6 @@
 """Synthetic data only. Run in the app image on the private smoke network."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.client
 import io
@@ -78,6 +79,19 @@ plain.request("GET", "/admin-api/")
 assert plain.getresponse().status == 403
 plain.close()
 print("HTTPS verified: version, SPA, JS, 404, 401 and cleartext API 403")
+
+
+def queued_login(_):
+    headers, body = request(AUTH + "login", "POST",
+                            {"email": "admin@example.invalid", "password": os.environ["TEST_PASSWORD"]},
+                            headers={"Content-Type": "application/json", "Origin": "https://uat.zimage.store",
+                                     "X-Jumoon-CSRF": "1"})
+    assert "Set-Cookie" in headers and json.loads(body)["code"] == 0
+
+
+with ThreadPoolExecutor(max_workers=5) as pool:
+    list(pool.map(queued_login, range(5)))
+print("Login queue: five concurrent requests signed in without a manual retry")
 
 # Wait for Nginx to admit the first request before testing the shared one-at-a-time limit.
 pending = http.client.HTTPSConnection("portal", context=TLS, timeout=10)
