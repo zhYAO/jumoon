@@ -54,7 +54,7 @@ jobs:
           UAT_PLATFORM: ${{ vars.UAT_PLATFORM }}
           UAT_DOMAIN: ${{ vars.UAT_DOMAIN }}
           UAT_INSTANCE_ID: ${{ vars.UAT_INSTANCE_ID }}
-          UAT_COMMAND_ID: ${{ vars.UAT_COMMAND_ID }}
+          UAT_APP_COMMAND_ID: ${{ vars.UAT_APP_COMMAND_ID }}
           UAT_OIDC_PROVIDER_ARN: ${{ vars.UAT_OIDC_PROVIDER_ARN }}
           UAT_ROLE_ARN: ${{ vars.UAT_ROLE_ARN }}
           UAT_BACKEND_REPO: ${{ vars.UAT_BACKEND_REPO }}

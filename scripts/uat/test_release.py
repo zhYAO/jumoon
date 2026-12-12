@@ -17,12 +17,12 @@ SHA = "a" * 40
 DIGEST = "sha256:" + "b" * 64
 ENV = {
     "GITHUB_REPOSITORY": "zhYAO/jumoon", "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/uat",
-    "RELEASE_ENABLED": "true", "GITHUB_SHA": SHA, "APP_DIGEST": DIGEST,
+    "RELEASE_ENABLED": "true", "GITHUB_REF_PROTECTED": "true", "GITHUB_SHA": SHA, "APP_DIGEST": DIGEST,
     "UAT_DOMAIN": "uat.zimage.store", "UAT_REGION": "cn-shanghai", "UAT_PLATFORM": "linux/amd64",
     "UAT_ROLE_ARN": "acs:ram::123:role/jumoon-uat-deploy",
     "UAT_OIDC_PROVIDER_ARN": "acs:ram::123:oidc-provider/github-actions-jumoon",
     "UAT_BACKEND_REPO": "crpi-test.cn-shanghai.personal.cr.aliyuncs.com/test/jumoon-backend",
-    "UAT_INSTANCE_ID": "i-example", "UAT_COMMAND_ID": "c-example",
+    "UAT_INSTANCE_ID": "i-example", "UAT_APP_COMMAND_ID": "c-example",
 }
 
 
@@ -31,6 +31,7 @@ class Guards(unittest.TestCase):
     def test_only_enabled_uat_head(self, tip):
         for key, value in (("GITHUB_REF", "refs/heads/release/setup-uat"), ("GITHUB_REF", "refs/heads/main"),
                            ("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_REPOSITORY", "fork/jumoon"),
+                           ("GITHUB_REF_PROTECTED", "false"), ("UAT_APP_COMMAND_ID", ""),
                            ("UAT_ROLE_ARN", "acs:ram::123:role/other"), ("RELEASE_ENABLED", "false"),
                            ("UAT_BACKEND_REPO", "untrusted.invalid/x/y"), ("UAT_REGION", "wrong")):
             with self.subTest(key=key), self.assertRaises(RuntimeError):
@@ -41,6 +42,19 @@ class Guards(unittest.TestCase):
             invoke.validate(ENV)
         tip.return_value = SHA + " refs/heads/uat"
         invoke.validate(ENV)
+
+    def test_legacy_command_is_never_selected(self):
+        legacy = dict(ENV)
+        legacy["UAT_COMMAND_ID"] = legacy.pop("UAT_APP_COMMAND_ID")
+        with self.assertRaisesRegex(RuntimeError, "UAT_APP_COMMAND_ID"):
+            invoke.validate(legacy)
+
+    @patch("invoke.call", side_effect=TimeoutError("response lost"))
+    def test_timeout_never_resends_the_command(self, cloud):
+        with self.assertRaises(TimeoutError):
+            invoke.publish(ENV)
+        cloud.assert_called_once()
+        self.assertEqual(cloud.call_args.args[0][0], "InvokeCommand")
 
     def test_issuer_and_host_contract(self):
         args = invoke.cli(invoke.invocation(ENV))

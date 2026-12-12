@@ -1,4 +1,60 @@
-# JUMOON 测试与正式自动发布方案
+# JUMOON 上海 UAT 发布与回退
+
+**日常只需把 `setup` 的 PR 合并到受保护的 `uat`。** 首次接入完成后，任意设备都可以通过 GitHub 合并。等待该次合并的 [Actions](https://github.com/zhYAO/jumoon/actions/workflows/uat.yml) 中 `UAT checks` 和 `Shanghai UAT` 均成功。后者跳过表示仅验证，没有部署。无需在开发电脑上运行 Docker、保存云端凭证或启动常驻进程。
+
+| 事件 | [工作流](../.github/workflows/uat.yml) 的行为 |
+| --- | --- |
+| 推送至 `release/setup-uat`、向 `setup` 或 `uat` 提 PR | 在临时 Linux 机器检查开发启动、前后端、数据库升级和 HTTPS 业务。使用本机临时镜像仓库和独立卷。无云端调用 |
+| 推送至 `uat`，发布开关关闭 | 运行相同检查。不会更新服务器 |
+| 推送至 `uat`，发布开关开启 | 按合并 SHA 构建[单个应用镜像](../Dockerfile.uat)，推到上海 ACR，按摘要拉回并测试。通过 OIDC 调用指定云助手命令，按同一摘要切换。最后从外部核对 HTTPS、提交和共机健康 |
+| 其他分支，包括 `main` | 本工作流不会推送镜像或部署。正式环境另行接入 |
+
+首版保持 `pnpm dev:all`、业务接口、数据库 0017 和现有附件格式。日常验收覆盖员工、权限、项目、付款、常用 Excel 与 **6 MiB** 附件。25 MiB 经过 Base64 编码会超过当前 28 MiB 入口限制，另行验证。切换期间有短暂中断，旧标签页可能需要刷新。重请求同时只放行一个，遇到 429 请稍后重试。
+
+## 首次接入
+
+1. **先关闭发布。** 设仓库变量 `UAT_RELEASE_ENABLED=false`，核对在途任务与分支头。若旧 `uat` 含需移除的提交，先在单独获准的维护窗口按已确认的 `setup` 基线重建，复核分支差异。禁止把旧交付链合回。保护 `uat`，要求 PR、禁止直推、强推和删除。工作流的 `push` 包括直接提交，必须用分支规则限制。
+2. **配置发布身份。** 参照下表核对仓库设置。GitHub 的 ACR 凭证用于推拉指定仓库。ECS 需独立只读凭证，由执行命令的 root 身份提前登录并实拉已知摘要。云凭证、数据库连接串和私钥都留在各自受控环境中。
+3. **核对主机与数据库。** 按下文完成安装、卷与角色核验、站点测试。若任一项失败，保持开关关闭。将交付代码通过 PR 合入 `setup`，再发 `setup → uat` 的首个 PR。确认 PR 上确实有 `UAT checks` 后，将其设为必需检查。
+4. **值守首发。** 只有前述条件通过才将开关设为 `true` 并合并。记录实际 OIDC 换票、InvokeId、镜像摘要、容器与公网版本。首次缺少管理员时，在已核实的应用容器中交互运行 `python -m app.create_employee '<邮箱>' '<昵称>' --admin` 并首次改密。使用两个设备验收，验证下一次合并与回退。同机 3 人、5 人各测 10 分钟，覆盖读写、附件和 Excel，同时观察 ZImage 延迟、内存、换页、OOM 与重启。隔离检查无法证明上海共机容量。
+
+| 仓库设置 | 要求 |
+| --- | --- |
+| Variables | `UAT_REGION=cn-shanghai`、`UAT_PLATFORM=linux/amd64`、`UAT_DOMAIN=uat.zimage.store`、已核实的 `UAT_INSTANCE_ID` 和新 `UAT_APP_COMMAND_ID`。旧四参数 `UAT_COMMAND_ID` 不参与新流程 |
+| Variables | `UAT_BACKEND_REPO` 为上海私有应用仓库完整路径，结尾为 `/jumoon-backend`，不带协议、标签或摘要。主机保存完全相同的值 |
+| Secrets | `UAT_ACR_USERNAME` 和 `UAT_ACR_PASSWORD`，只在已启用的 `uat` 推送中传给登录步骤 |
+| Variables | `UAT_ROLE_ARN` 指向 `jumoon-uat-deploy`，`UAT_OIDC_PROVIDER_ARN` 指向同账号的 `github-actions-jumoon` |
+
+预检要求 [GITHUB_REF_PROTECTED](https://docs.github.com/en/actions/reference/workflows-and-actions/variables) 为 `true`，具体保护规则仍需管理员核对。比对[仓库的不可变主体配置](https://api.github.com/repos/zhYAO/jumoon/actions/oidc/customization/sub)与 [GitHub 分支主体规则](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims)。RAM 仅信任发行者 `https://token.actions.githubusercontent.com`、受众 `sts.aliyuncs.com` 和精确主体 `repo:zhYAO@9971884/jumoon@1468214731:ref:refs/heads/uat`。仅部署作业申请令牌，不声明 GitHub Environment。保留指定实例与命令的调用和结果查询权限。
+
+把 [command.sh](../ops/uat/command.sh) 原文保存为上海云助手 Shell 命令，使用 root、900 秒超时并开启[自定义参数](https://help.aliyun.com/zh/ecs/user-guide/use-custom-parameters-in-cloud-assistant-commands)。只允许 `sha` 和 `app_digest` 两个参数。同步修改命令 ID 与 RAM 授权。部署作业用 [CLI 环境凭证](https://help.aliyun.com/zh/cli/environment-variables) [调用一次](https://help.aliyun.com/zh/ecs/developer-reference/api-ecs-2014-05-26-invokecommand)，按调用 ID 与实例[查询结果](https://help.aliyun.com/zh/ecs/developer-reference/api-ecs-2014-05-26-describeinvocationresults)。
+
+## 主机安装与更换配置
+
+从审核通过的同一提交取得 [主机文件](../ops/uat/)，与 Actions 摘要中列出的 SHA-256 对照。仅主机文件变化时重复安装。候选镜像会校验脚本、Compose、站点配置的联合摘要，主机文件未同步会拒绝切换。
+
+| 路径 | 核对内容 |
+| --- | --- |
+| `/opt/jumoon/uat/` | root 所有、权限 700。安装 `release.py`、`compose.uat.yaml`。将单行仓库路径写入 `repository` |
+| `/opt/jumoon/.env.uat` | root 所有、权限 600。包含 `POSTGRES_USER`、`POSTGRES_DB`、`POSTGRES_PASSWORD`、`PG_IMAGE`、`DATABASE_URL`、`MIGRATE_DATABASE_URL`。将 `PG_IMAGE` 固定为现有镜像对应的 `postgres:18@sha256:…`。应用镜像由脚本指定 |
+| `/etc/nginx/conf.d/uat.zimage.store.conf` | 保留旧站点副本在加载目录外。核实证书、入口和 `127.0.0.1:18443`，只换 UAT 站点。执行 `nginx -t` 再平滑重载。验证 `/__jumoon_uat_vhost`、明文 API 403、ZImage 本机与公网健康。失败立即还原站点 |
+
+- **只复用已核实的库。** 项目 `jumoon-uat` 的现有 `db` 容器须挂载外部卷 `jumoon-uat_pgdata` 到 `/var/lib/postgresql`，PGDATA 为其下的 `18/docker`。核实原始 PG 版本、镜像 ID、容器限制、库名与用户、实际数据、无其他挂载者。已有 0017 直接复用。卷、版本或权限不明时停止。容器若需调整，单独安排维护，核实数据一致后再放行。脚本不会为缺失的数据库容器建库。
+- **区分三个账号。** 两个 URL 使用 `postgresql+psycopg://用户:密码@db/库名` 格式，指向同一 UAT 库。独立的迁移用户可建表，独立的应用用户只使用 schema、读写业务表、使用序列并读取 `alembic_version`。核对已有对象授权及迁移用户的默认授权。只有亲自确认这是待初始化的空库后，才由 root 一次性创建 `/opt/jumoon/uat/approved-empty-db` 空文件。标记在迁移前消耗。已有数据不自动升级或降级。
+- **共享资源。** 预留至少 3 GiB 磁盘和镜像解压空间。冷启动要求可用内存至少 720 MiB。数据库已启动、升级停旧版前、启动应用前均要求至少 464 MiB。运行中至少 128 MiB。应用 320 MiB、数据库 256 MiB、迁移 192 MiB。迁移和应用分时运行。不得执行全局清理或删除 UAT 卷。
+
+## 故障处理
+
+1. **结果未知先查终态。** 看 Actions 日志和摘要，按 InvokeId 查云助手，核对运行容器摘要、`/admin-api/healthz` 的版本和 `/opt/jumoon/uat/versions.json`。外网检查失败时复核另一个网络。未确认终态前不重复调用。过期提交不重新部署。
+2. **切换失败。** 预检未通过时保留原服务。切换后验收失败且库兼容时自动恢复上个已验收摘要，本次运行仍失败。首发没有旧版本时停止新应用并恢复数据库原启停状态。切换时共机告急优先停 UAT、保留卷、复测 ZImage。
+3. **人工回退。** 确认无在途任务、当前与上一版镜像仍在、数据库均兼容 0017。运行 `sudo /usr/bin/python3 -I /opt/jumoon/uat/release.py --rollback`，核对 HTTPS 登录、业务数据、版本和 ZImage。脚本持同一把锁，验收后原子交换 `versions.json` 的 `current` 与 `previous`。再次执行会切回另一版。若主机文件变更，先确认兼容，必要时恢复对应文件。保留两版镜像和配置。项目沿用不备份决定，镜像回退无法恢复数据库内容。
+
+## 历史设计
+
+<details>
+<summary>保留正式环境的规划背景。以下早期双镜像设计已退出本版 UAT，不作为操作步骤。</summary>
+
+### 原测试与正式自动发布方案
 
 **合并到 `uat` 自动部署测试环境，合并到 `main` 自动部署正式环境。** 两条路径共用一份 GitHub Actions 工作流。分支决定部署目标，各自使用该次合并的提交和通过检查的前后端镜像 digest（镜像摘要），日常发布无需人工确认。每个环境是一台阿里云 ECS，同时运行 Nginx、FastAPI 和 PostgreSQL 18，供约 30 名员工使用；镜像在 GitHub 构建，服务器只拉取和运行。
 
@@ -53,3 +109,5 @@
 | 同时发布、迁移失败或回退 | 两个环境可独立执行，同一环境串行。迁移失败不切应用，回退使用本环境的上一版。发布和回滚前各保留一个旧标签页，打开此前未加载的付款详情，对应版本的分块仍能加载，缺失的 JS、CSS 返回 404。[发布前检查](项目优化计划.md) |
 
 **接入前待确认。** UAT 首次实机发布需要落实测试域名与证书、服务器架构、ACR 推拉权限和云助手授权。正式部署还需采购 2 vCPU / 4 GiB 主机，并确认网络和权限信息。这些是上线条件，公共部分和 UAT 脚本可以先行开发。
+
+</details>

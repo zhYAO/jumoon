@@ -20,6 +20,7 @@ def require(value, message):
 def validate(env):
     require(env["GITHUB_REPOSITORY"] == "zhYAO/jumoon" and env["GITHUB_EVENT_NAME"] == "push"
             and env["GITHUB_REF"] == "refs/heads/uat" and env["RELEASE_ENABLED"] == "true", "not a release")
+    require(env.get("GITHUB_REF_PROTECTED") == "true", "protect uat before enabling releases")
     require(re.fullmatch("[0-9a-f]{40}", env["GITHUB_SHA"]), "invalid Git SHA")
     require(env["UAT_REGION"] == REGION and env["UAT_PLATFORM"] == "linux/amd64"
             and env["UAT_DOMAIN"] == DOMAIN, "wrong UAT target")
@@ -28,8 +29,9 @@ def validate(env):
     account = re.fullmatch(r"acs:ram::(\d+):role/jumoon-uat-deploy", env["UAT_ROLE_ARN"])
     require(account and env["UAT_OIDC_PROVIDER_ARN"] ==
             f"acs:ram::{account[1]}:oidc-provider/github-actions-jumoon", "wrong OIDC role or provider")
-    require(re.fullmatch("i-[a-z0-9]+", env["UAT_INSTANCE_ID"]) and
-            re.fullmatch("c-[a-z0-9]+", env["UAT_COMMAND_ID"]), "missing UAT instance or command")
+    require(re.fullmatch("i-[a-z0-9]+", env["UAT_INSTANCE_ID"]), "missing UAT instance")
+    require(re.fullmatch("c-[a-z0-9]+", env.get("UAT_APP_COMMAND_ID", "")),
+            "configure UAT_APP_COMMAND_ID for the two-parameter command")
     tip = subprocess.check_output(["git", "ls-remote", "--exit-code", "origin", "refs/heads/uat"],
                                   text=True, timeout=30).split()[0]
     require(tip == env["GITHUB_SHA"], "superseded by a newer uat commit, not deployed")
@@ -38,7 +40,7 @@ def validate(env):
 def invocation(env):
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", env["APP_DIGEST"]), "bad image digest")
     parameters = json.dumps({"sha": env["GITHUB_SHA"], "app_digest": env["APP_DIGEST"]})
-    return ["InvokeCommand", "--CommandId", env["UAT_COMMAND_ID"],
+    return ["InvokeCommand", "--CommandId", env["UAT_APP_COMMAND_ID"],
             "--InstanceId.1", env["UAT_INSTANCE_ID"], "--ClientToken", str(uuid4()), "--Parameters", parameters]
 
 
@@ -63,7 +65,7 @@ def completed(response, env, invoke_id):
     require(len(rows) == 1, "ambiguous invocation results")
     item = rows[0]
     require(item["InstanceId"] == env["UAT_INSTANCE_ID"] and item["InvokeId"] == invoke_id
-            and item["CommandId"] == env["UAT_COMMAND_ID"], "unexpected command result")
+            and item["CommandId"] == env["UAT_APP_COMMAND_ID"], "unexpected command result")
     status = item["InvocationStatus"]
     if status in ("Pending", "Scheduled", "Running", "Stopping"):
         return False
