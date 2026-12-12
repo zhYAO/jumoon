@@ -109,6 +109,27 @@ class Guards(unittest.TestCase):
             (data / "global/pg_control").touch()
             release.check_cluster(root)
 
+    @patch("release.inspect", return_value={"State": {"Pid": 234}})
+    @patch("release.Path.read_text")
+    def test_credit_only_the_private_anonymous_overlap_of_the_old_app(self, read, inspect):
+        read.return_value = "Rss: 241624 kB\nPrivate_Dirty: 218004 kB\nAnonymous: 218004 kB\n"
+        self.assertEqual(release.releasable_mib("old"), 189)
+        inspect.assert_called_once_with("container", "old")
+        read.return_value = "Rss: 240000 kB\nPrivate_Dirty: 20000 kB\nAnonymous: 5000 kB\n"
+        self.assertEqual(release.releasable_mib("old"), 0)
+        read.return_value = "Rss: 240000 kB\n"
+        self.assertEqual(release.releasable_mib("old"), 0)
+        read.side_effect = PermissionError()
+        self.assertEqual(release.releasable_mib("old"), 0)
+
+    @patch("release.dc")
+    @patch("release.capacity", side_effect=RuntimeError("low memory"))
+    def test_start_requires_actual_memory_after_stop(self, capacity, dc):
+        with self.assertRaisesRegex(RuntimeError, "low memory"):
+            release.switch({"sha": SHA})
+        capacity.assert_called_once_with(464)
+        dc.assert_not_called()
+
     @patch.dict(os.environ, APP_IMAGE="registry@" + DIGEST)
     @patch("release.Path.read_bytes", return_value=b"new config")
     @patch("release.inspect")
@@ -130,11 +151,13 @@ class Upgrade(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
+        stack.enter_context(patch("release.print"))
         stack.enter_context(patch.dict(os.environ))
         for name in ("dc", "capacity", "command", "verify_image", "verify_config", "accept", "switch", "save",
                      "revision"):
             setattr(self, name, stack.enter_context(patch.object(release, name)))
         stack.enter_context(patch("release.shutil.disk_usage")).return_value.free = 4 * 1024**3
+        self.releasable = stack.enter_context(patch("release.releasable_mib", return_value=0))
         self.revision.return_value = release.REVISION
         self.previous = {"sha": "c" * 40, "digest": "sha256:" + "d" * 64, "config": "0" * 64}
         self.candidate = {"sha": SHA, "digest": DIGEST}
@@ -151,6 +174,14 @@ class Upgrade(unittest.TestCase):
         self.assertFalse(any(c.args[0] == "stop" for c in self.dc.call_args_list))
         self.switch.assert_not_called()
         self.save.assert_not_called()
+
+    def test_running_worker_is_not_budgeted_twice(self):
+        self.releasable.return_value = 189
+        self.capacity.return_value = 424
+        self.deploy()
+        self.assertEqual(self.capacity.call_args_list, [call(128), call(128), call(275)])
+        self.dc.assert_called_with("stop", "app")
+        self.switch.assert_called_once()
 
     def test_failed_acceptance_restores_previous_and_marks_release_failed(self):
         self.switch.side_effect = [RuntimeError("bad login page"), None]

@@ -22,6 +22,8 @@ REVISION = "0017_employee_deletion"
 DOMAIN = "uat.zimage.store"
 PROJECT = "jumoon-uat"
 VOLUME = "jumoon-uat_pgdata"
+APP_LIMIT = 320  # MiB, one worker
+START_MIN = APP_LIMIT + 144
 SHA = r"[0-9a-f]{40}"
 DIGEST = r"sha256:[0-9a-f]{64}"
 REPO = r"[a-z0-9-]+\.cn-shanghai\.personal\.cr\.aliyuncs\.com/[a-z0-9_-]+/jumoon-backend"
@@ -77,11 +79,25 @@ def capacity(minimum):
         fetch("/api/health/ready", domain="www.zimage.store")
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         raise SharedHostAtRisk("ZImage readiness failed") from error
+    return available
 
 
 def inspect(kind, name):
     require(name and "\n" not in name, "expected exactly one Docker object")
     return json.loads(command("docker", kind, "inspect", name))[0]
+
+
+def releasable_mib(app_id):
+    # Count only the current app's private dirty anonymous memory. Its lower
+    # bound is the overlap of those two RSS subsets. Exclude shared/file cache.
+    pid = inspect("container", app_id)["State"]["Pid"]
+    try:
+        rollup = Path(f"/proc/{pid}/smaps_rollup").read_text()
+        kb = {k: int(v) for k, v in re.findall(r"^(Rss|Private_Dirty|Anonymous):\s+(\d+)", rollup, re.M)}
+        overlap = kb["Private_Dirty"] + kb["Anonymous"] - kb["Rss"]
+        return min(APP_LIMIT, max(0, overlap) // 1024)
+    except (OSError, KeyError):
+        return 0
 
 
 def sql(query):
@@ -196,7 +212,8 @@ with engine.connect() as c:
 
 
 def switch(version):
-    capacity(464)
+    available = capacity(START_MIN)
+    print(f"Before app start: {available} MiB available")
     dc("up", "-d", "--no-deps", "--pull", "never", "--wait", "--wait-timeout", "120", "app", timeout=150)
     accept(version)
 
@@ -212,12 +229,13 @@ def deploy(candidate, state, repo, rollback=False):
     previous = state.get("current")
     target = repo + "@" + candidate["digest"]
     os.environ["APP_IMAGE"] = target
-    running = bool(dc("ps", "--status", "running", "-q", "app"))
+    app_id = dc("ps", "--status", "running", "-q", "app")
+    running = bool(app_id)
     require(running == bool(previous) or (rollback and previous),
             "reconcile active app with versions.json before deploying")
     db_running = verify_config()
     require(not running or db_running, "app active without database")
-    threshold = 128 if running else (464 if db_running else 720)
+    threshold = 128 if running else (START_MIN if db_running else 720)
     capacity(threshold)
     require(shutil.disk_usage("/var/lib/docker").free >= 3 * 1024**3, "insufficient space")
     if previous:
@@ -246,7 +264,7 @@ def deploy(candidate, state, repo, rollback=False):
                 time.sleep(2)
             else:
                 raise RuntimeError("database readiness timed out")
-            capacity(464)
+            capacity(START_MIN)
         if revision() is None:
             marker = ROOT / "approved-empty-db"
             require(not previous and marker.is_file(), "unapproved empty database")
@@ -254,8 +272,11 @@ def deploy(candidate, state, repo, rollback=False):
             dc("--profile", "migration", "run", "--rm", "-T", "--no-deps", "migrate", timeout=120)
         require(revision() == REVISION, "unexpected database version; migrations blocked")
         if running:
-            # Don't take a healthy service offline if we already lack startup headroom.
-            capacity(464)
+            # The old worker is stopped before the next one starts. Recheck
+            # actual available memory without any estimate in switch().
+            reclaim = releasable_mib(app_id)
+            available = capacity(START_MIN - reclaim)
+            print(f"Before app stop: {available} MiB available, {reclaim} MiB releasable")
         changed = True
         if running:
             dc("stop", "app")
