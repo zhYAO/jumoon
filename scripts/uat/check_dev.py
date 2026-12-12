@@ -7,13 +7,13 @@ import time
 from http.client import HTTPConnection
 
 
-def check(path, expected):
+def probe(path, accept):
     conn = HTTPConnection("localhost", 7788, timeout=3)
     try:
-        conn.request("GET", path)
+        # Umi only serves the SPA entry to HTML-capable requests.
+        conn.request("GET", path, headers={"Accept": accept})
         response = conn.getresponse()
-        content_type = response.headers.get_content_type()
-        return response.status == expected and content_type
+        return response.status, response.headers.get_content_type()
     except OSError:
         return None
     finally:
@@ -35,13 +35,14 @@ try:
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise SystemExit(f"dev:all exited early ({process.returncode})")
-        if (check("/login", 200) == "text/html" and
-                check("/admin-api/system/auth/get-permission-info", 401) == "application/json"):
+        page = probe("/login", "text/html")
+        api = probe("/admin-api/system/auth/get-permission-info", "application/json")
+        if page == (200, "text/html") and api == (401, "application/json"):
             print("dev:all OK: /login 200, API proxy 401 JSON")
             break
         time.sleep(2)
     else:
-        raise SystemExit("dev:all readiness timed out")
+        raise SystemExit(f"dev:all readiness timed out: login={page} api={api}")
 finally:
     if process.poll() is None:
         os.killpg(process.pid, signal.SIGTERM)

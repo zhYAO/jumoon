@@ -11,8 +11,9 @@ db=$(docker run --rm -d -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=empty_
   -p 127.0.0.1::5432 "$PG_IMAGE")
 trap 'docker rm -f "$db" >/dev/null' EXIT
 port=$(docker port "$db" 5432/tcp | cut -d: -f2)
+deadline=$((SECONDS + 90))
 until docker exec "$db" pg_isready -h 127.0.0.1 -U postgres -d empty_test >/dev/null; do
-  if (( SECONDS > 600 )); then echo "PostgreSQL did not start"; exit 1; fi
+  if (( SECONDS > deadline )); then echo "PostgreSQL did not start"; exit 1; fi
   sleep 1
 done
 export DATABASE_URL="postgresql+psycopg://postgres@127.0.0.1:$port/empty_test"

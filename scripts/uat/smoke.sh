@@ -7,7 +7,8 @@ umask 077
 SMOKE_DIR=$(mktemp -d)
 export SMOKE_DIR
 stack="smoke-$(openssl rand -hex 8)"
-export POSTGRES_DB=smoke POSTGRES_USER=postgres POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+export POSTGRES_DB=smoke POSTGRES_USER=postgres POSTGRES_PASSWORD
 app_key=$(openssl rand -hex 24)
 migration_key=$(openssl rand -hex 24)
 export DATABASE_URL="postgresql+psycopg://jumoon_app:$app_key@db/smoke"
