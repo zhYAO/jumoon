@@ -45,4 +45,4 @@ uv run --locked --directory backend alembic upgrade head
 
 前端运行 `pnpm run setup`、`pnpm test`、`pnpm exec tsc --noEmit` 和 `pnpm build`。后端在独立 PostgreSQL 完成迁移后执行 `uv run pytest`。浏览器联调使用真实账号、后端和数据库。
 
-[协作约定](AGENTS.md) · [设计规范](DESIGN.md) · [系统管理产品手册](docs/系统管理产品手册.md) · [性能验收](docs/frontend-performance.md)
+[协作约定](AGENTS.md) · [设计规范](DESIGN.md) · [系统管理产品手册](docs/系统管理产品手册.md) · [性能验收](docs/frontend-performance.md) · [UAT 发布与回退](docs/ci-cd-release.md)
