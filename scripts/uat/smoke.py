@@ -79,7 +79,23 @@ assert plain.getresponse().status == 403
 plain.close()
 print("HTTPS verified: version, SPA, JS, 404, 401 and cleartext API 403")
 
+# Wait for Nginx to admit the first request before testing the shared one-at-a-time limit.
+pending = http.client.HTTPSConnection("portal", context=TLS, timeout=10)
+try:
+    pending.request("POST", AUTH + "login", headers={
+        "Content-Type": "application/json", "Content-Length": "2", "Expect": "100-continue",
+        "Origin": "https://uat.zimage.store", "X-Jumoon-CSRF": "1"})
+    assert pending.sock.recv(1024).startswith(b"HTTP/1.1 100 Continue")
+    headers, busy = request(EXCEL + "export?view=all", status=429)
+    assert headers["Retry-After"] == "3" and "稍后重试" in json.loads(busy)["msg"]
+    request("/admin-api/healthz")
+    pending.send(b"{}")
+    assert pending.getresponse().status == 422
+finally:
+    pending.close()
+
 admin = Employee("admin@example.invalid", os.environ["TEST_PASSWORD"])
+print("Concurrent heavy requests: 429 with retry hint, health live, subsequent login OK")
 roles = admin.api("/admin-api/system/role/list-all-simple?assignable=true")
 operator_id = next(r["id"] for r in roles if r["code"] == "operator")
 pw = secrets.token_hex(16)

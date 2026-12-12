@@ -111,5 +111,6 @@ jobs:
           audience: sts.aliyuncs.com
       - name: Invoke the fixed command once, poll and verify public endpoints
         env:
+          ALIBABA_CLOUD_IGNORE_PROFILE: 'TRUE'
           APP_DIGEST: ${{ needs.verify.outputs.digest }}
         run: python3 scripts/uat/invoke.py --invoke

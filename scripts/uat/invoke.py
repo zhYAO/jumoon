@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from uuid import uuid4
 
 REGION = "cn-shanghai"
 DOMAIN = "uat.zimage.store"
@@ -38,7 +39,7 @@ def invocation(env):
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", env["APP_DIGEST"]), "bad image digest")
     parameters = json.dumps({"sha": env["GITHUB_SHA"], "app_digest": env["APP_DIGEST"]})
     return ["InvokeCommand", "--CommandId", env["UAT_COMMAND_ID"],
-            "--InstanceId.1", env["UAT_INSTANCE_ID"], "--Parameters", parameters]
+            "--InstanceId.1", env["UAT_INSTANCE_ID"], "--ClientToken", str(uuid4()), "--Parameters", parameters]
 
 
 def query(env, invoke_id):

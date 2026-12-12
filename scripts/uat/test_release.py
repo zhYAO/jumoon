@@ -1,9 +1,12 @@
 """Release guard tests. No Docker socket, cloud credentials or network access needed."""
+from contextlib import ExitStack
 import json
+import os
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import invoke
 
@@ -45,6 +48,7 @@ class Guards(unittest.TestCase):
             self.assertEqual(args[args.index(key) + 1], value)
         params = json.loads(args[args.index("--Parameters") + 1])
         self.assertEqual(params, {"sha": SHA, "app_digest": DIGEST})
+        self.assertRegex(args[args.index("--ClientToken") + 1], r"^[0-9a-f-]{36}$")
         raw = f"{SHA}\n{DIGEST}\n"
         self.assertEqual(release.request(raw), {"sha": SHA, "digest": DIGEST})
         for invalid in (raw + "extra", raw.upper(), "main\n" + DIGEST, SHA + "\nlatest"):
@@ -79,6 +83,90 @@ class Guards(unittest.TestCase):
         sql.return_value = "170004"
         with self.assertRaisesRegex(RuntimeError, "major"):
             release.revision()
+
+    def test_existing_volume_requires_initialized_pg18(self):
+        with TemporaryDirectory() as root:
+            data = Path(root) / "18/docker"
+            (data / "global").mkdir(parents=True)
+            for version in ("", "17", "18"):
+                (data / "PG_VERSION").write_text(version)
+                with self.assertRaisesRegex(RuntimeError, "cluster missing"):
+                    release.check_cluster(root)
+            (data / "global/pg_control").touch()
+            release.check_cluster(root)
+
+    @patch.dict(os.environ, APP_IMAGE="registry@" + DIGEST)
+    @patch("release.Path.read_bytes", return_value=b"new config")
+    @patch("release.inspect")
+    def test_only_prior_versions_can_use_their_recorded_fingerprint(self, inspect, files):
+        old = "0" * 64
+        inspect.return_value = {
+            "RepoDigests": [os.environ["APP_IMAGE"]], "Os": "linux", "Architecture": "amd64",
+            "Config": {"Labels": {"io.jumoon.uat.host": old},
+                       "Env": ["CURRENT_SHA=" + SHA, "TARGET_REV=" + release.REVISION]},
+        }
+        candidate = release.request(SHA + "\n" + DIGEST)
+        self.assertEqual(release.verify_image(dict(candidate, config=old)), old)
+        files.assert_not_called()
+        with self.assertRaisesRegex(RuntimeError, "host mismatch"):
+            release.verify_image(candidate)
+
+
+class Upgrade(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.dict(os.environ))
+        for name in ("dc", "capacity", "command", "verify_image", "verify_config", "accept", "switch", "save",
+                     "revision"):
+            setattr(self, name, stack.enter_context(patch.object(release, name)))
+        stack.enter_context(patch("release.shutil.disk_usage")).return_value.free = 4 * 1024**3
+        self.revision.return_value = release.REVISION
+        self.previous = {"sha": "c" * 40, "digest": "sha256:" + "d" * 64, "config": "0" * 64}
+        self.candidate = {"sha": SHA, "digest": DIGEST}
+        self.repo = ENV["UAT_BACKEND_REPO"]
+
+    def deploy(self):
+        release.deploy(self.candidate, {"current": self.previous}, self.repo)
+
+    def test_low_headroom_prevents_cutover(self):
+        self.capacity.side_effect = [None, None, RuntimeError("low memory")]
+        with self.assertRaisesRegex(RuntimeError, "low memory"):
+            self.deploy()
+        self.assertEqual(self.capacity.call_args, call(464))
+        self.assertFalse(any(c.args[0] == "stop" for c in self.dc.call_args_list))
+        self.switch.assert_not_called()
+        self.save.assert_not_called()
+
+    def test_failed_acceptance_restores_previous_and_marks_release_failed(self):
+        self.switch.side_effect = [RuntimeError("bad login page"), None]
+        with self.assertRaisesRegex(RuntimeError, "bad login"):
+            self.deploy()
+        self.assertEqual(self.switch.call_args_list[-1], call(self.previous))
+        self.assertEqual(os.environ["APP_IMAGE"], self.repo + "@" + self.previous["digest"])
+        self.save.assert_not_called()
+
+    def test_shared_host_emergency_does_not_attempt_another_start(self):
+        self.switch.side_effect = release.SharedHostAtRisk("ZImage")
+        with self.assertRaises(release.SharedHostAtRisk):
+            self.deploy()
+        self.dc.assert_called_with("stop", "app", "db")
+        self.switch.assert_called_once()
+        self.save.assert_not_called()
+
+    def test_schema_drift_blocks_switch(self):
+        self.revision.return_value = "0019"
+        with self.assertRaisesRegex(RuntimeError, "migrations blocked"):
+            self.deploy()
+        self.switch.assert_not_called()
+        self.assertEqual(self.dc.call_count, 1)  # app status only
+
+    def test_duplicate_request_rechecks_health_without_replacing_the_app(self):
+        release.deploy(self.candidate, {"current": self.candidate}, self.repo)
+        self.accept.assert_called_once()
+        self.command.assert_not_called()
+        self.switch.assert_not_called()
+        self.save.assert_not_called()
 
 
 if __name__ == "__main__":
