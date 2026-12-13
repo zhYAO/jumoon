@@ -16,7 +16,7 @@
 ## 首次接入
 
 1. **先关闭发布。** 设仓库变量 `UAT_RELEASE_ENABLED=false`，核对在途任务与分支头。若旧 `uat` 含需移除的提交，先在单独获准的维护窗口按已确认的 `setup` 基线重建，复核分支差异。禁止把旧交付链合回。保护 `uat`，要求 PR、禁止直推、强推和删除。工作流的 `push` 包括直接提交，必须用分支规则限制。
-2. **配置发布身份。** 参照下表核对仓库设置。GitHub 的 ACR 凭证用于推拉指定仓库。ECS 需独立只读凭证，由执行命令的 root 身份提前登录并实拉已知摘要。云凭证、数据库连接串和私钥都留在各自受控环境中。
+2. **配置发布身份。** GitHub 用已有 ACR 凭证推拉指定仓库，镜像验证后按 [Docker Registry 授权流程](https://docs.docker.com/reference/api/registry/auth/) 为本次拉取申请目标仓库的 `pull` 令牌。主机不需要常驻镜像密码，也无需为拉取另开 RAM 控制台登录。真实授权与拉取在受保护的首发中核验，失败时保留原服务。
 3. **核对主机与数据库。** 按下文完成安装、卷与角色核验、站点测试。若任一项失败，保持开关关闭。将交付代码通过 PR 合入 `setup`，再发 `setup → uat` 的首个 PR。确认 PR 上确实有 `UAT checks` 后，将其设为必需检查。
 4. **值守首发。** 只有前述条件通过才将开关设为 `true` 并合并。记录实际 OIDC 换票、InvokeId、镜像摘要、容器与公网版本。首次缺少管理员时，在已核实的应用容器中交互运行 `python -m app.create_employee '<邮箱>' '<昵称>' --admin` 并首次改密。使用两个设备验收，验证下一次合并与回退。同机 3 人、5 人各测 10 分钟，覆盖读写、附件和 Excel，同时观察 ZImage 延迟、内存、换页、OOM 与重启。隔离检查无法证明上海共机容量。
 
@@ -24,7 +24,8 @@
 | --- | --- |
 | Variables | `UAT_REGION=cn-shanghai`、`UAT_PLATFORM=linux/amd64`、`UAT_DOMAIN=uat.zimage.store`、已核实的 `UAT_INSTANCE_ID` 和新 `UAT_APP_COMMAND_ID`。旧四参数 `UAT_COMMAND_ID` 不参与新流程 |
 | Variables | `UAT_BACKEND_REPO` 为上海私有应用仓库完整路径，结尾为 `/jumoon-backend`，不带协议、标签或摘要。主机保存完全相同的值 |
-| Secrets | `UAT_ACR_USERNAME` 和 `UAT_ACR_PASSWORD`，只在已启用的 `uat` 推送中传给登录步骤 |
+| Secrets | `UAT_ACR_USERNAME` 和 `UAT_ACR_PASSWORD` 仅供已启用的 `uat` 推送作业登录私库、申请本次拉取权限 |
+| Variables | `UAT_PULL_CERT` 为主机专用公开证书的 Base64 DER，只上传公钥证书 |
 | Variables | `UAT_ROLE_ARN` 指向 `jumoon-uat-deploy`，`UAT_OIDC_PROVIDER_ARN` 指向同账号的 `github-actions-jumoon` |
 
 预检要求 [GITHUB_REF_PROTECTED](https://docs.github.com/en/actions/reference/workflows-and-actions/variables) 为 `true`，具体保护规则仍需管理员核对。比对[仓库的不可变主体配置](https://api.github.com/repos/zhYAO/jumoon/actions/oidc/customization/sub)与 [GitHub 分支主体规则](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims)。RAM 仅信任发行者 `https://token.actions.githubusercontent.com`、受众 `sts.aliyuncs.com` 和精确主体 `repo:zhYAO@9971884/jumoon@1468214731:ref:refs/heads/uat`。仅部署作业申请令牌，不声明 GitHub Environment。保留指定实例与命令的调用和结果查询权限。
@@ -32,6 +33,21 @@
 把 [command.sh](../ops/uat/command.sh) 原文保存为上海云助手 Shell 命令，使用 root、900 秒超时并开启[自定义参数](https://help.aliyun.com/zh/ecs/user-guide/use-custom-parameters-in-cloud-assistant-commands)。只允许 `sha` 和 `app_digest` 两个参数。同步修改命令 ID 与 RAM 授权。部署作业用 [CLI 环境凭证](https://help.aliyun.com/zh/cli/environment-variables) [调用一次](https://help.aliyun.com/zh/ecs/developer-reference/api-ecs-2014-05-26-invokecommand)，按调用 ID 与实例[查询结果](https://help.aliyun.com/zh/ecs/developer-reference/api-ecs-2014-05-26-describeinvocationresults)。
 
 ## 主机安装与更换配置
+
+首次安装时在 UAT 目录使用 OpenSSL 3 生成独立加密证书。私钥留在主机，权限为 600，不复用 SSH 或网站证书。已安装的机器切勿覆盖密钥。下列命令最后一行只输出用于 `UAT_PULL_CERT` 的公开证书。
+
+```bash
+set -eu
+umask 077
+cd /opt/jumoon/uat
+test ! -e pull.key
+test ! -e pull.crt
+openssl req -x509 -newkey rsa:3072 -noenc -keyout pull.key -out pull.crt \
+  -subj /CN=jumoon-uat-pull -days 3650 -addext keyUsage=critical,keyEncipherment
+openssl x509 -in pull.crt -outform DER | base64 -w0
+```
+
+固定命令的参数仍为 `sha` 与 `app_digest`。后者由摘要、点号和加密授权组成。[授权步骤](../scripts/uat/grant.py)先核对认证地址、仓库以及摘要，再用 CMS 和 AES-256-GCM 加密。主机只接受 15 分钟内与本次提交和镜像一致的授权，通过本机 Docker Engine 拉取。成功记录仅保留版本信息，回退使用已验收的本机镜像。授权过期请核对调用状态后重跑完整工作流。
 
 从审核通过的同一提交取得 [主机文件](../ops/uat/)，与 Actions 摘要中列出的 SHA-256 对照。仅主机文件变化时重复安装。候选镜像会校验脚本、Compose、站点配置的联合摘要，主机文件未同步会拒绝切换。
 

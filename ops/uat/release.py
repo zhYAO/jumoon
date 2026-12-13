@@ -1,4 +1,5 @@
 """Single-host UAT only. Preinstalled by the administrator, never fetched at runtime."""
+import base64
 import datetime
 import fcntl
 import hashlib
@@ -10,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 
 ROOT = Path("/opt/jumoon/uat")
@@ -51,6 +52,36 @@ def request(raw):
     match = re.fullmatch(f"({SHA})\\n({DIGEST})\\n?", raw)
     require(match, "invalid release input")
     return {"sha": match[1], "digest": match[2]}
+
+
+def parse_delivery(raw):
+    version, _, grant = raw.removesuffix("\n").partition(".")
+    require(len(raw) <= 8192 and re.fullmatch(r"[A-Za-z0-9_-]{100,7000}", grant),
+            "missing or invalid sealed grant")
+    return request(version), grant
+
+
+def pull(target, sha, grant):
+    """Use an in-memory bearer grant with the local Docker Engine. Never save it in Docker config."""
+    raw = base64.urlsafe_b64decode(grant + "===")
+    data = subprocess.run(["openssl", "cms", "-decrypt", "-binary", "-inform", "DER",
+                           "-recip", str(ROOT / "pull.crt"), "-inkey", str(ROOT / "pull.key")],
+                          input=raw, capture_output=True, timeout=10)
+    require(data.returncode == 0, "could not open UAT grant")
+    commit, ref, issued, token = json.loads(data.stdout)
+    require(commit == sha and ref == target and -60 <= time.time() - issued <= 900,
+            "wrong or expired UAT grant")
+    repo, digest = target.split("@")
+    auth = json.dumps({"serveraddress": repo.split("/")[0], "registrytoken": token}).encode()
+    header = base64.urlsafe_b64encode(auth).decode()
+    params = urlencode({"fromImage": repo, "tag": digest})
+    result = command("curl", "-fsS", "--noproxy", "*", "--max-time", "295", "--unix-socket",
+                     "/var/run/docker.sock", "-X", "POST", "-K", "-",
+                     "http://localhost/v1.51/images/create?" + params,
+                     stdin=f'header = "X-Registry-Auth: {header}"\n', timeout=300)
+    events = [json.loads(line) for line in result.splitlines() if line]
+    require(events and all("error" not in item and "errorDetail" not in item for item in events),
+            "Docker rejected the pull; check the UAT registry and temporary grant")
 
 
 def fetch(path, expected=200, domain=DOMAIN, headers=False):
@@ -225,7 +256,7 @@ def save(current, previous):
     temp.replace(STATE)
 
 
-def deploy(candidate, state, repo, rollback=False):
+def deploy(candidate, state, repo, rollback=False, *, grant=None):
     previous = state.get("current")
     target = repo + "@" + candidate["digest"]
     os.environ["APP_IMAGE"] = target
@@ -250,7 +281,7 @@ def deploy(candidate, state, repo, rollback=False):
             print("Already serving", candidate["sha"])
             return
     if not rollback:
-        command("docker", "pull", target, timeout=300)
+        pull(target, candidate["sha"], grant)
     candidate = dict(candidate, config=verify_image(candidate), revision=REVISION)
     capacity(threshold)
     require(shutil.disk_usage("/var/lib/docker").free >= 3 * 1024**3, "insufficient space after pull")
@@ -326,7 +357,8 @@ def main():
             deploy(state["previous"], state, repo, rollback=True)
         else:
             require(len(sys.argv) == 1, "unknown action")
-            deploy(request(sys.stdin.read(256)), state, repo)
+            version, grant = parse_delivery(sys.stdin.read(8193))
+            deploy(version, state, repo, grant=grant)
 
 
 if __name__ == "__main__":

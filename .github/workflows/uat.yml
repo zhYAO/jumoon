@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       digest: ${{ steps.image.outputs.digest }}
+      grant: ${{ steps.pull.outputs.grant }}
     env:
       PG_IMAGE: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     steps:
@@ -73,6 +74,16 @@ jobs:
         env:
           PUBLISH_TO: ${{ env.RELEASE_ENABLED == 'true' && vars.UAT_BACKEND_REPO || '' }}
         run: bash scripts/uat/image.sh
+      - name: Authorize read-only pull of the verified digest
+        if: *publish
+        id: pull
+        env:
+          UAT_BACKEND_REPO: ${{ vars.UAT_BACKEND_REPO }}
+          ACR_USER: ${{ secrets.UAT_ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.UAT_ACR_PASSWORD }}
+          UAT_PULL_CERT: ${{ vars.UAT_PULL_CERT }}
+          APP_DIGEST: ${{ steps.image.outputs.digest }}
+        run: python3 scripts/uat/grant.py
       - name: Record verification
         run: |
           if [[ $RELEASE_ENABLED != true ]]; then
@@ -113,4 +124,5 @@ jobs:
         env:
           ALIBABA_CLOUD_IGNORE_PROFILE: 'TRUE'
           APP_DIGEST: ${{ needs.verify.outputs.digest }}
+          PULL_GRANT: ${{ needs.verify.outputs.grant }}
         run: python3 scripts/uat/invoke.py --invoke

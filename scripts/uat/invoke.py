@@ -17,15 +17,19 @@ def require(value, message):
         raise RuntimeError(message)
 
 
-def validate(env):
+def validate_release(env):
     require(env["GITHUB_REPOSITORY"] == "zhYAO/jumoon" and env["GITHUB_EVENT_NAME"] == "push"
             and env["GITHUB_REF"] == "refs/heads/uat" and env["RELEASE_ENABLED"] == "true", "not a release")
     require(env.get("GITHUB_REF_PROTECTED") == "true", "protect uat before enabling releases")
     require(re.fullmatch("[0-9a-f]{40}", env["GITHUB_SHA"]), "invalid Git SHA")
-    require(env["UAT_REGION"] == REGION and env["UAT_PLATFORM"] == "linux/amd64"
-            and env["UAT_DOMAIN"] == DOMAIN, "wrong UAT target")
     require(re.fullmatch(r"[a-z0-9-]+\.cn-shanghai\.personal\.cr\.aliyuncs\.com/[a-z0-9_-]+/jumoon-backend",
                          env["UAT_BACKEND_REPO"]), "wrong registry")
+
+
+def validate(env):
+    validate_release(env)
+    require(env["UAT_REGION"] == REGION and env["UAT_PLATFORM"] == "linux/amd64"
+            and env["UAT_DOMAIN"] == DOMAIN, "wrong UAT target")
     account = re.fullmatch(r"acs:ram::(\d+):role/jumoon-uat-deploy", env["UAT_ROLE_ARN"])
     require(account and env["UAT_OIDC_PROVIDER_ARN"] ==
             f"acs:ram::{account[1]}:oidc-provider/github-actions-jumoon", "wrong OIDC role or provider")
@@ -39,7 +43,9 @@ def validate(env):
 
 def invocation(env):
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", env["APP_DIGEST"]), "bad image digest")
-    parameters = json.dumps({"sha": env["GITHUB_SHA"], "app_digest": env["APP_DIGEST"]})
+    grant = env.get("PULL_GRANT", "")
+    require(re.fullmatch(r"[A-Za-z0-9_-]{100,7000}", grant), "missing or invalid sealed grant")
+    parameters = json.dumps({"sha": env["GITHUB_SHA"], "app_digest": env["APP_DIGEST"] + "." + grant})
     return ["InvokeCommand", "--CommandId", env["UAT_APP_COMMAND_ID"],
             "--InstanceId.1", env["UAT_INSTANCE_ID"], "--ClientToken", str(uuid4()), "--Parameters", parameters]
 
@@ -54,7 +60,10 @@ def cli(args):
 
 def call(args):
     result = subprocess.run(cli(args), text=True, capture_output=True, timeout=45)
-    require(result.returncode == 0, f"{args[0]} failed. Check Cloud Assistant before retrying.")
+    if result.returncode:
+        match = re.search(r"ErrorCode:\s*([A-Za-z0-9_.-]{1,90})", result.stderr)
+        reason = match[1] if match else "CLI or transport error"
+        raise RuntimeError(f"{args[0]} failed ({reason}). Check Cloud Assistant before retrying.")
     return json.loads(result.stdout)
 
 
