@@ -27,16 +27,6 @@ digest=$(jq -er '."containerimage.digest"' "$tmp/image.json")
 export APP_IMAGE="$repo@$digest"
 docker pull "$APP_IMAGE"
 test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$APP_IMAGE")" = linux/amd64
-if [[ $GITHUB_REF == refs/heads/release/setup-uat && -z ${PUBLISH_TO:-} ]]; then
-  # Temporary allocation comparison on the private CI stack only.
-  original=0
-  bash scripts/uat/smoke.sh || original=$?
-  echo "original result $original"
-  sed -i '/^  app:$/a\    environment:\n      MALLOC_MMAP_THRESHOLD_: "131072"' scripts/uat/smoke.yaml
-  echo 'mmap comparison start'
-  bash scripts/uat/smoke.sh
-  exit "$original"
-fi
 bash scripts/uat/smoke.sh
 echo "Verified image: $digest"
 if [[ -n ${GITHUB_OUTPUT:-} ]]; then echo "digest=$digest" >> "$GITHUB_OUTPUT"; fi

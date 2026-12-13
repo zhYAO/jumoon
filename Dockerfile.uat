@@ -31,6 +31,8 @@ RUN test "$(alembic heads)" = "$TARGET_REV (head)" && test -s dist/index.html
 ARG GIT_SHA
 ARG HOST_CONFIG_SHA
 RUN python -c 'import os, re, sys; sys.exit(not (re.fullmatch("[0-9a-f]{40}", os.environ["GIT_SHA"]) and re.fullmatch("[0-9a-f]{64}", os.environ["HOST_CONFIG_SHA"])))'
+# Return large JSON and PDF buffers to the OS between transfers and password checks.
+ENV MALLOC_MMAP_THRESHOLD_=131072
 ENV CURRENT_SHA=${GIT_SHA}
 LABEL org.opencontainers.image.revision=${GIT_SHA}
 LABEL io.jumoon.uat.host=${HOST_CONFIG_SHA}
