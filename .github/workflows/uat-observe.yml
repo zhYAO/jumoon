@@ -1,0 +1,32 @@
+name: Check public HTTPS from runner
+on:
+  push:
+    branches: [release/setup-uat]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Check TLS and status without credentials
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures, json, subprocess, time, urllib.request
+          paths = ["https://uat.zimage.store/admin-api/healthz", "https://uat.zimage.store/login",
+                   "https://www.zimage.store/api/health/ready"]
+          def check(url):
+              try:
+                  with urllib.request.urlopen(url, timeout=12) as r:
+                      data = r.read()
+                      print('python', url, r.status, r.url == url, len(data), flush=True)
+              except OSError as err:
+                  print('python', url, type(err).__name__, type(getattr(err, 'reason', None)).__name__, flush=True)
+              out = subprocess.run(['curl', '-sS', '--connect-timeout','8','--max-time','15','-o','/dev/null',
+                        '-w','http=%{http_code} verify=%{ssl_verify_result} handshake=%{time_appconnect}',url],
+                        text=True, capture_output=True)
+              print('curl',url,out.returncode,out.stdout,flush=True)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              for trial in range(2):
+                  if trial: time.sleep(5)
+                  list(pool.map(check,paths))
+          PY
