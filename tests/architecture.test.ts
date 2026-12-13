@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join, normalize, relative } from 'node:path';
+import { join, posix, relative, sep } from 'node:path';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
 import { buildAccessMap } from '@/domains/iam/utils/accessFactory';
@@ -41,14 +41,15 @@ function violations(file: string, code: string) {
   function visit(node: ts.Node) {
     if (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly) return;
     if (ts.isExportDeclaration(node) && node.isTypeOnly) return;
+    if (ts.isImportTypeNode(node)) return;
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node)) {
       const spec = node.text;
-      const target = spec.startsWith('.') ? normalize(join(dirname(file), spec)) : spec.replace(/^@\//, '');
+      const target = spec.startsWith('.') ? posix.join(posix.dirname(file), spec) : spec.replace(/^@\//, '');
       const bindings = ts.isImportDeclaration(node.parent) && node.parent.importClause?.namedBindings;
       const names = bindings && ts.isNamedImports(bindings)
         ? bindings.elements.filter(item => !item.isTypeOnly).map(item => (item.propertyName ?? item.name).text)
         : null;
-      const direct = target === 'shared/api/client' && (!names || names.includes('apiRequest'));
+      const direct = /^shared\/api\/client(?:\.ts)?$/.test(target) && (!names || names.includes('apiRequest'));
       if (page && (spec.startsWith('/admin-api/') || direct || spec === 'axios' ||
           (spec === '@umijs/max' && names?.includes('request'))))
         errors.push(file + ' 应通过领域服务访问接口');
@@ -57,8 +58,11 @@ function violations(file: string, code: string) {
       if (/(^|\/)ChartRenderer(\.tsx?)?$/.test(target) && !(ts.isCallExpression(node.parent) && node.parent.expression.kind === ts.SyntaxKind.ImportKeyword))
         errors.push(file + ' 应异步加载图表渲染器');
     }
-    if (page && ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'fetch')
-      errors.push(file + ' 应通过领域服务访问接口');
+    if (page && ts.isCallExpression(node)) {
+      const callee = node.expression.getText(source);
+      if (['fetch', 'window.fetch', 'globalThis.fetch'].includes(callee))
+        errors.push(file + ' 应通过领域服务访问接口');
+    }
     ts.forEachChild(node, visit);
   }
   ts.forEachChild(source, visit);
@@ -70,6 +74,6 @@ it('页面不直连接口，图表库不进入同步依赖', () => {
   expect(violations('pages/Demo.tsx', "import { isApiError } from '@/shared/api/client';")).toEqual([]);
   expect(violations('app.tsx', "import 'echarts'; import './ChartRenderer';")).toHaveLength(2);
   expect(violations('app.tsx', "import type { X } from 'echarts'; import('./ChartRenderer');")).toEqual([]);
-  const errors = [...sources('src')].flatMap(file => violations(relative('src', file), readFileSync(file, 'utf8')));
+  const errors = [...sources('src')].flatMap(file => violations(relative('src', file).split(sep).join('/'), readFileSync(file, 'utf8')));
   expect(errors).toEqual([]);
 });

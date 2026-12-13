@@ -77,3 +77,17 @@ def test_directory_query_count_does_not_grow_with_page_size(employee):
         assert 0 < count(50) <= small
     finally:
         event.remove(db, "before_cursor_execute", record)
+
+
+def test_payment_fields_reject_invalid_money_and_currency():
+    from pydantic import ValidationError
+
+    from app.payment_forms import PaymentFields
+
+    fields = dict(projectId=1, creatorName="收款人", amount="0.01", currency="USD", method="Bank", payeeInfo="资料")
+    assert str(PaymentFields(**fields).amount) == "0.01"
+    for value in ["0", "-1", "0.001", "10000000000000000.00", "NaN", "Infinity"]:
+        with pytest.raises(ValidationError, match="amount"):
+            PaymentFields(**{**fields, "amount": value})
+    with pytest.raises(ValidationError, match="currency"):
+        PaymentFields(**{**fields, "currency": "XXX"})
