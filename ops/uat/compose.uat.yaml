@@ -1,0 +1,50 @@
+# UAT only. Explicitly pass -p jumoon-uat --env-file ... -f ...
+services:
+  db:
+    image: ${PG_IMAGE:?required}
+    restart: unless-stopped
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.45
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?required}
+      POSTGRES_DB: ${POSTGRES_DB:?required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    command: [postgres, -c, shared_buffers=64MB, -c, effective_cache_size=192MB, -c, max_connections=20, -c, work_mem=2MB, -c, maintenance_work_mem=32MB, -c, max_parallel_workers_per_gather=0]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 4s
+      retries: 18
+  migrate:
+    profiles: [migration]
+    image: ${APP_IMAGE:?required}
+    restart: "no"
+    mem_limit: 192m
+    memswap_limit: 192m
+    cpus: 0.40
+    command: [alembic, upgrade, head]
+    environment:
+      DATABASE_URL: ${MIGRATE_DATABASE_URL:?required}
+  app:
+    image: ${APP_IMAGE:?required}
+    restart: unless-stopped
+    mem_limit: 320m
+    memswap_limit: 320m
+    cpus: 0.80
+    environment:
+      APP_ORIGIN: https://uat.zimage.store
+      DATABASE_URL: ${DATABASE_URL:?required}
+      PGCONNECT_TIMEOUT: "4"
+    ports: ["127.0.0.1:18443:8000"]
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request as u; u.urlopen("http://127.0.0.1:8000/admin-api/healthz",timeout=3).close()']
+      interval: 5s
+      timeout: 5s
+      retries: 18
+volumes:
+  pgdata:
+    external: true
+    name: jumoon-uat_pgdata
