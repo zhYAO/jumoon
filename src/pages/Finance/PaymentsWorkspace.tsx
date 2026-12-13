@@ -20,7 +20,7 @@ export default function PaymentsWorkspace() {
   if (access.canRequestPayment) keys.push('mine');
   if (access.canReviewPayment) keys.push('queue');
   keys.push('paid');
-  if (access.canReviewPayment || !access.canRequestPayment) keys.splice(1, 0, 'all');
+  keys.splice(1, 0, 'all');
   const requested = params.get('view') || (params.has('projectId') ? 'paid' : '');
   const view = keys.find(k => k === requested) || keys[0];
   return <ConfigProvider button={listButtonConfig} theme={listPageTheme}>

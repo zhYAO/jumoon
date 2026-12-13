@@ -1,5 +1,4 @@
-import { message } from 'antd';
-import { apiRequest, isApiError } from '@/shared/api/client';
+import { apiRequest } from '@/shared/api/client';
 
 export const states = { pending: '待审核', approved: '待付款', returned: '待补充', withdrawn: '已撤回', paid: '已付款' };
 export const methods = ['Bank', 'PayPal', 'Wise', 'Zelle'];
@@ -42,7 +41,7 @@ export function readFile(file: File): Promise<Attachment> {
     reader.readAsDataURL(file);
   });
 }
-export function saveFile(file: Attachment & { type: string }) {
+export function fileBlob(file: Attachment & { type: string }) {
   const parts: BlobPart[] = [];
   // Decode on Base64 boundaries to avoid expanding the entire file into a JS string and array.
   const blockSize = 64 * 1024;
@@ -52,22 +51,14 @@ export function saveFile(file: Attachment & { type: string }) {
     for (let i = 0; i < block.length; i++) bytes[i] = block.charCodeAt(i);
     parts.push(bytes);
   }
-  const url = URL.createObjectURL(new Blob(parts, { type: file.type }));
+  return new Blob(parts, { type: file.type });
+}
+
+export function saveFile(file: Attachment & { type: string }) {
+  const url = URL.createObjectURL(fileBlob(file));
   const link = document.createElement('a');
   link.href = url;
   link.download = file.name;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-}
-
-export async function downloadPaymentFile(id: number, purpose: PaymentFilePurpose) {
-  const hideLoading = message.loading('正在下载附件…', 0);
-  try {
-    saveFile(await requests.file(id, purpose));
-  } catch (error) {
-    // API failures already display a message or redirect an expired session.
-    if (!isApiError(error)) message.error('附件下载失败，请重试');
-  } finally {
-    hideLoading();
-  }
 }

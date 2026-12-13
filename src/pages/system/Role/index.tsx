@@ -32,8 +32,8 @@ function RoleDetailModal({ id, onClose }: { id: number; onClose: () => void }) {
       <Descriptions.Item label="状态">{roleStatus(role.status)}</Descriptions.Item>
       <Descriptions.Item label="数据范围">{scopeLabel(role.dataScope)}</Descriptions.Item>
       {role.dataScope === DATA_SCOPE.CUSTOM && <Descriptions.Item label="指定部门">{role.departments.join('、') || '未指定部门'}</Descriptions.Item>}
-      {role.paymentScope !== null && <Descriptions.Item label="付款管理范围">
-        {role.paymentScope === DATA_SCOPE.SELF ? '仅本人经办' : scopeLabel(role.paymentScope)}
+      {role.paymentScope !== null && <Descriptions.Item label="付款查看范围">
+        {scopeLabel(role.paymentScope)}
       </Descriptions.Item>}
       <Descriptions.Item label="菜单与操作权限">
         {role.grants.length ? role.grants.map(grant => <div key={grant.permission}>{grant.name} · {grant.permission}</div>)

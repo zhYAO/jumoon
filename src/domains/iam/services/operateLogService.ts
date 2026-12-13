@@ -17,11 +17,11 @@ export type OperateLogPageQuery = PageQuery & {
 export const operateLogService = {
   page(params: OperateLogPageQuery) {
     return apiRequest<PageResult<SysOperateLog>>(`${BASE}/page`, {
-      method: 'GET', params: { ...params, includePayment: !params.module }, skipErrorToast: true,
+      method: 'GET', params: { ...params, includePayment: !params.module, includeProject: !params.module }, skipErrorToast: true,
     });
   },
   get({ id, moduleCode }: Pick<SysOperateLog, 'id' | 'moduleCode'>) {
-    const params = moduleCode === 'payment' ? { id, module: moduleCode } : { id };
+    const params = moduleCode && moduleCode !== 'user' ? { id, module: moduleCode } : { id };
     return apiRequest<SysOperateLog>(`${BASE}/get`, { method: 'GET', params, skipErrorToast: true });
   },
 };

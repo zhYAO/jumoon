@@ -79,7 +79,9 @@ def test_payment_lifecycle_shared_review_revisions_and_settlement(employee):
     rid = created.json()["data"]
     assert client.post(PATH+"/create",headers=operator,json=payload).json()["data"] == rid
     item = PATH + "/" + str(rid)
-    assert client.get(item,headers=outsider).status_code == 404
+    assert client.get(PATH+"/page?view=mine", headers=outsider).json()["data"]["total"] == 0
+    assert client.get(PATH+"/page?view=all", headers=outsider).json()["data"]["list"][0]["id"] == rid
+    assert client.get(item,headers=outsider).json()["data"]["payeeInfo"] == body["payeeInfo"]
     assert client.get(item,headers=operator).json()["data"]["payeeInfo"] == body["payeeInfo"]
     assert client.get(PATH+"/page?view=queue",headers=outsider).status_code == 403
     for headers in (finance,second):
@@ -117,15 +119,20 @@ def test_payment_lifecycle_shared_review_revisions_and_settlement(employee):
     assert act(operator,"withdraw",7).status_code == 409
     assert act(finance,"pay",7,paidAt=payment["paidAt"]).status_code == 409
     assert client.get(PATH+"/page?view=queue",headers=second).json()["data"]["total"] == 0
-    assert client.get(PAID,headers=finance).json()["data"]["total"] == 0
+    assert client.get(PAID,headers=finance).json()["data"]["total"] == 1
     page = client.get(PAID,headers=operator).json()["data"]
     assert len(page["list"]) == 1 and page["list"][0]["requestId"] == rid
     assert page["list"][0]["hasReceipt"] is True
     assert client.get(item+"/file/receipt",headers=operator).json()["data"]["content"] == payment["receipt"]["content"]
-    assert client.get(SUMMARY,headers=operator).json()["data"]["total"] == "21.22"
+    assert client.get(SUMMARY,headers=operator).json()["data"]["byCurrency"][0]["total"] == "21.22"
     detail = client.get(item,headers=operator).json()["data"]
     assert detail["state"] == "paid" and detail["paidAt"] and detail["payeeInfo"] == body["payeeInfo"]
-    assert client.get(item,headers=outsider).status_code == 404
+    assert client.get(item,headers=outsider).json()["data"] == detail
+    assert client.get(item+"/file/receipt",headers=outsider).json()["data"] == {**payment["receipt"], "type": "application/pdf"}
+    db.execute(text("""DELETE FROM iam_role_menu WHERE role_id=(SELECT id FROM iam_role WHERE code='operator')
+                       AND menu_id=(SELECT id FROM iam_menu WHERE permission='finance:paid:query')"""))
+    for url in (PATH+"/page?view=all", PAID, item, item+"/file/receipt"):
+        assert client.get(url, headers=outsider).status_code == 403
     assert "payeeInfo" not in page["list"][0]
     assert all("payeeInfo" not in h["snapshot"] for h in detail["history"] if h["snapshot"])
     assert [h["snapshot"]["amount"] for h in detail["history"] if h["snapshot"]] == ["18.25","20.25","21.22"]

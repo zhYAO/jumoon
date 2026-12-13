@@ -6,7 +6,8 @@ import styles from './index.less';
 import type { Dayjs } from 'dayjs';
 import { BeijingDatePicker } from '@/shared/components/BeijingDatePicker';
 import { formatBeijingTime, paymentTimestamp } from '@/shared/utils/beijingTime';
-import { downloadPaymentFile, readFile, requests, states, type ActionBody, type PaymentFilePurpose, type ProjectOption, type RequestDetail } from '@/domains/finance/requests';
+import PaymentAttachment from './PaymentAttachment';
+import { readFile, requests, states, type ActionBody, type PaymentFilePurpose, type ProjectOption, type RequestDetail } from '@/domains/finance/requests';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
 import PaymentForm, { AttachmentField, type FormFields } from './PaymentForm';
 
@@ -31,8 +32,8 @@ function PaymentRecord({ detail, full }: { detail: RequestDetail; full: boolean 
   const payeeInfo = detail.payeeInfo ? <span className={styles.payeeInfo}>{detail.payeeInfo}</span> : '未记录';
   function attachmentLink(file: RequestDetail['files'][number]) {
     const label = file.purpose === 'receipt' ? '查看付款凭证' : '查看合作附件';
-    return <Button key={file.purpose} type="link" onClick={() => downloadPaymentFile(detail.id, file.purpose)}>
-      {label} · {file.name}</Button>;
+    return <PaymentAttachment key={file.purpose} id={detail.id} purpose={file.purpose}>
+      {label} · {file.name}</PaymentAttachment>;
   }
   function attachment(purpose: PaymentFilePurpose) {
     const file = detail.files.find(item => item.purpose === purpose);

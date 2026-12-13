@@ -19,8 +19,9 @@ PAID_KEYWORD_MAX_LENGTH = 128
 PAID_KEYWORD_MATCH = """(strpos(lower(paid.application_no),lower(:keyword))>0
     OR strpos(lower(paid.creator_name),lower(:keyword))>0)"""
 
-# Operators can read only records they handled. Other enabled roles contribute
-# their configured scopes. Viewing a project never grants its other payments.
+# The dashboard and workbook still apply the employee scope. Payment management
+# grants read access across the ledger, independently of review or export rights.
+ALL_PAID = "WITH visible_paid AS (SELECT * FROM finance_paid_payment) "
 SCOPE = visible_employees(operator_is_personal=True) + """, visible_paid AS (
     SELECT p.* FROM finance_paid_payment p
     WHERE p.applicant_id=:uid OR p.recorded_by=:uid
@@ -33,19 +34,19 @@ PROJECT_SELECTION = " FROM visible_paid AS paid WHERE (cast(:project AS bigint) 
 SELECTION = PROJECT_SELECTION + " AND (cast(:currency AS varchar) IS NULL OR paid.currency=:currency)"
 
 
-def selection(db, uid, project, currency):
+def selection(db, uid, project, currency, *, scope):
     params = {"uid": uid}
     projects = [dict(row) for row in db.execute(text("SELECT id,name FROM finance_project ORDER BY id")).mappings()]
-    if project is None and projects:
-        project = projects[0]["id"]
-    if project not in (None, "all") and not any(row["id"] == project for row in projects):
+    if project is None:
+        project = "all"
+    if project != "all" and not any(row["id"] == project for row in projects):
         raise HTTPException(404, "项目不存在")
     params["project"] = None if project == "all" else project
-    currencies = db.scalars(text(SCOPE +
+    currencies = db.scalars(text(scope +
         "SELECT DISTINCT currency" + PROJECT_SELECTION + " ORDER BY currency"), params).all()
     if currency not in (None, "all") and currency not in currencies:
         raise HTTPException(404, "当前项目没有该币种的已付款记录")
-    selected_currency = currency or next(iter(currencies), None)
+    selected_currency = currency or "all"
     params["currency"] = None if selected_currency == "all" else selected_currency
     return params, {"projects": projects, "currencies": currencies,
                     "projectId": project, "currency": selected_currency}
@@ -55,7 +56,7 @@ def selection(db, uid, project, currency):
 def summary(request: Request, projectId: PROJECT = None, currency: CURRENCY = None,
             db: Session = Depends(database)):
     user = employee_access(request, db, "finance:summary:query")
-    params, result = selection(db, user.id, projectId, currency)
+    params, result = selection(db, user.id, projectId, currency, scope=SCOPE)
     groups = db.execute(text(SCOPE + """
         SELECT currency, to_char(paid_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM') AS month,
                method, sum(amount) AS amount, count(*) AS count
@@ -88,11 +89,11 @@ def paid_page(request: Request, projectId: PROJECT = None, currency: CURRENCY = 
               method: Annotated[str, Query(max_length=100)] = "", paidOn: date | None = None,
               pageNo: Annotated[int, Query(ge=1, le=10000000)] = 1, db: Session = Depends(database)):
     user = employee_access(request, db, "finance:paid:query")
-    params, result = selection(db, user.id, projectId, currency)
-    result["methods"] = db.scalars(text(SCOPE + "SELECT DISTINCT method" + SELECTION + " ORDER BY method"), params).all()
+    params, result = selection(db, user.id, projectId, currency, scope=ALL_PAID)
+    result["methods"] = db.scalars(text(ALL_PAID + "SELECT DISTINCT method" + SELECTION + " ORDER BY method"), params).all()
     params.update(keyword=keyword.strip(), method=method, day=paidOn,
                   size=PAYMENT_PAGE_SIZE, offset=(pageNo-1)*PAYMENT_PAGE_SIZE)
-    rows = db.execute(text(SCOPE + """, filtered AS (
+    rows = db.execute(text(ALL_PAID + """, filtered AS (
         SELECT * """ + SELECTION + """
           AND (:method='' OR method=:method)
           AND (cast(:day AS date) IS NULL OR (paid_at AT TIME ZONE 'Asia/Shanghai')::date=:day)

@@ -21,7 +21,7 @@ def test_read_role_directory_and_grants(employee, code):
     assert page(code="executive")["total"] == page(type=2)["total"] == 0
     ids = {r["code"]: r["id"] for r in all_roles["list"]}
     operator = detail(ids["operator"])
-    assert operator["dataScope"] == 3 and operator["paymentScope"] == 5
+    assert operator["dataScope"] == 3 and operator["paymentScope"] == 1
     for admin in ("super_admin", "manager"):
         assert "system:role:query" in {g["permission"] for g in detail(ids[admin])["grants"]}
     dept = db.scalar(text("INSERT INTO iam_dept(name) VALUES ('验收部门') RETURNING id"))

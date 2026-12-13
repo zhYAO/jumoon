@@ -29,7 +29,7 @@ def test_managerial_roles_see_all_events(employee, code):
     assert client.get(LOG+"/page", headers=headers, params={"userEmail": credentials["email"]}).json()["data"]["total"] == 1
     result = client.get(LOG+"/get", headers=headers, params={"id": event_id}).json()["data"]
     assert result["nicknameFromProfile"] and result["userNickname"] == "验收"
-    assert result["changes"] is None and result["userIp"] is None and result["resultCode"] == 0
+    assert result["changes"] is None and "userIp" not in result and result["resultCode"] == 0
     assert client.get(LOG+"/get", headers=other, params={"id": 999999999}).status_code == 404
 
 
@@ -61,6 +61,7 @@ def test_audit_redaction_filters_and_revocation(employee):
     assert rows["total"] == 3 and len(rows["list"]) == 1
     for row in page()["list"]:
         detail = client.get(LOG+"/get", headers=headers, params={"id":row["id"]})
+        assert "userIp" not in row and "userIp" not in detail.json()["data"]
         assert secret not in detail.text and detail.json()["data"]["target"] == target_login["email"]
         if row["actionName"] == "调整员工角色" and row["resultCode"] == 0:
             assert "运营" in detail.json()["data"]["changes"] and "财务" in detail.json()["data"]["changes"]
@@ -154,7 +155,7 @@ def test_payment_lifecycle_appears_in_operation_log_without_private_payloads(emp
         detail = response.json()["data"]
         assert detail["actionName"] == row["actionName"]
         assert detail["projectName"] == name and detail["target"] == number
-        assert detail["userNickname"] == "验收" and detail["nicknameFromProfile"] and detail["userIp"] is None
+        assert detail["userNickname"] == "验收" and detail["nicknameFromProfile"] and "userIp" not in detail
     assert client.get(LOG + "/page", headers=finance, params={"module": "payment"}).status_code == 403
     assert client.get(LOG + "/get", headers=finance, params={"id": log_id, "module": "payment"}).status_code == 403
 
@@ -195,3 +196,26 @@ def test_imported_payment_event_remains_available_in_historical_audit_queries(em
     assert detail.status_code == 200
     assert detail.json()["data"]["projectName"] == project
     assert record["payeeInfo"] not in detail.text and file["name"] not in detail.text
+
+
+def test_project_creation_shows_once_in_combined_log_and_detail(employee):
+    client, db, uid, login = employee
+    creator = auth(client, login)
+    _, admin_login = account(db, "manager")
+    admin = auth(client, admin_login)
+    data = {"name": "跨部门项目", "requestId": str(uuid4())}
+    project = client.post("/admin-api/project/create", headers=creator, json=data).json()["data"]
+    assert client.post("/admin-api/project/create", headers=creator, json=data).json()["data"] == project
+    assert client.get(LOG+"/page", headers=creator, params={"module": "project"}).status_code == 403
+    # Exclude imports that have no staff creation key.
+    db.execute(text("INSERT INTO finance_project(name,owner_id) VALUES ('旧目录', :uid)"), {"uid": uid})
+    combined = client.get(LOG+"/page", headers=admin, params={"includePayment": True, "includeProject": True}).json()["data"]
+    assert combined["total"] == 1
+    row = combined["list"][0]
+    assert (row["moduleCode"], row["module"], row["actionName"]) == ("project", "项目管理", "新建项目")
+    assert (row["id"], row["target"], row["userEmail"]) == (project, data["name"], login["email"])
+    filtered = client.get(LOG+"/page", headers=admin, params={"module": "project", "actionName": "新建"}).json()["data"]
+    assert filtered == combined
+    detail = client.get(LOG+"/get", headers=admin, params={"module": "project", "id": project}).json()["data"]
+    assert detail == {**row, "changes": "新建项目「跨部门项目」。"}
+    assert "userIp" not in detail

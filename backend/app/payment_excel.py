@@ -13,12 +13,18 @@ from app.finance import PAID_KEYWORD_MATCH, PAID_KEYWORD_MAX_LENGTH, PROJECT, SC
 from app.iam.auth import same_origin
 from app.iam.permissions import authorized_employee, employee_access, has_permission
 from app.payment_forms import PaymentFields
-from app.payment_requests import REVIEW, SOURCE, VISIBLE, new_request, record, settle
+from app.payment_requests import REVIEW, SOURCE, new_request, record, settle
 from app.payment_workbook import SHANGHAI, STATES, WorkbookFile, rows_from_upload, workbook
 
 router = APIRouter(prefix="/admin-api/finance/excel")
 IMPORT = "finance:request:import"
 EXPORT = "finance:request:export"
+# Export retains its own data scope even when the payment list is shared.
+EXPORT_VISIBLE = """(r.applicant_id=:uid OR
+    (r.state='paid' AND EXISTS (SELECT 1 FROM visible_paid v WHERE v.application_no=r.application_no))
+    OR (r.state<>'paid' AND (r.applicant_id IN (SELECT id FROM visible_employee)
+        OR (:review AND r.state IN ('pending','approved'))
+        OR EXISTS (SELECT 1 FROM finance_request_event e WHERE e.actor_id=:uid AND e.request_id=r.id))))"""
 
 
 def response(value):
@@ -40,7 +46,7 @@ def export(request:Request,view:Literal["mine","queue","all","paid"],projectId:P
     if view=="queue" and not review:
         raise HTTPException(403,"无权导出财务待办")
     params={"uid":actor.id,"review":review}
-    conditions=[VISIBLE]
+    conditions=[EXPORT_VISIBLE]
     if view=="mine":
         conditions.append("r.applicant_id=:uid")
     elif view=="queue":

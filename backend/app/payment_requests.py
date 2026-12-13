@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import database
-from app.finance import PAYMENT_PAGE_SIZE, SCOPE
+from app.finance import PAYMENT_PAGE_SIZE
 from app.iam.auth import same_origin
 from app.iam.permissions import authorized_employee, employee_access, has_permission
 from app.iam.scope import visible_employees
@@ -24,26 +24,17 @@ COLUMNS = """r.id,r.application_no AS "applicationNo",r.project_id AS "projectId
     r.applicant_id AS "applicantId",u.nickname AS applicant,r.creator_name AS "creatorName",
     r.amount::text AS amount,r.currency,r.method,r.state,r.version,r.created_at AS "createdAt" """
 SOURCE = " FROM finance_request r JOIN finance_project p ON p.id=r.project_id JOIN iam_user u ON u.id=r.applicant_id "
-VISIBLE = """(r.applicant_id=:uid OR
-    (r.state='paid' AND EXISTS (SELECT 1 FROM visible_paid v WHERE v.application_no=r.application_no))
-    OR (r.state<>'paid' AND (r.applicant_id IN (SELECT id FROM visible_employee)
-        OR (:review AND r.state IN ('pending','approved'))
-        OR EXISTS (SELECT 1 FROM finance_request_event e WHERE e.actor_id=:uid AND e.request_id=r.id))))"""
-
-
-def reading_params(request, db):
-    user,info = authorized_employee(request, db, "finance:paid:query")
-    return {"uid":user.id,"review":has_permission(info,REVIEW)}
 
 
 @router.get("/page")
 def page(request: Request, view: Literal["mine","queue","all"]="mine", projectId: Annotated[int|None,Query(gt=0)]=None,
          keyword: Annotated[str,Query(max_length=160)]="", state: str="", method: str="", currency: str="",
          pageNo: Annotated[int,Query(ge=1,le=10000000)]=1, db: Session=Depends(database)):
-    params = reading_params(request,db)
-    if view=="queue" and not params["review"]:
+    actor, info = authorized_employee(request, db, "finance:paid:query")
+    params = {"uid": actor.id}
+    if view=="queue" and not has_permission(info, REVIEW):
         raise HTTPException(403,"无权查看财务待办")
-    conditions=[VISIBLE]
+    conditions=[]
     if view=="mine":
         conditions.append("r.applicant_id=:uid")
     if view=="queue":
@@ -59,7 +50,8 @@ def page(request: Request, view: Literal["mine","queue","all"]="mine", projectId
         conditions.append("strpos(lower(concat_ws(' ',r.application_no,r.creator_name,u.nickname)),lower(:q))>0")
         params["q"]=keyword.strip()
     params.update(size=PAYMENT_PAGE_SIZE, offset=(pageNo-1)*PAYMENT_PAGE_SIZE)
-    rows=db.execute(text(SCOPE+", filtered AS (SELECT "+COLUMNS+SOURCE+" WHERE "+" AND ".join(conditions)+"""),
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+    rows=db.execute(text("WITH filtered AS (SELECT "+COLUMNS+SOURCE+where+"""),
         page AS (SELECT * FROM filtered ORDER BY id DESC LIMIT :size OFFSET :offset)
         SELECT totals.total,page.* FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page ON true
         ORDER BY page.id DESC"""),params).mappings().all()
@@ -68,20 +60,16 @@ def page(request: Request, view: Literal["mine","queue","all"]="mine", projectId
                             "total":rows[0].total,"projects":projects},"msg":""}
 
 
-def visible_record(db, params, rid):
-    row=db.execute(text(SCOPE+" SELECT "+COLUMNS+""",r.country,r.urgent,r.cooperation_month AS "cooperationMonth",
-        r.remark,r.payee_info,paid.paid_at AS "paidAt" """+SOURCE+
-        "LEFT JOIN finance_paid_payment paid ON paid.application_no=r.application_no WHERE r.id=:id AND "+VISIBLE),
-        {**params,"id":rid}).mappings().one_or_none()
-    if row is None:
-        raise HTTPException(404,"申请不存在或无权查看")
-    return row
-
-
 @router.get("/{rid:int}")
 def detail(rid:int,request:Request,db:Session=Depends(database)):
-    params=reading_params(request,db)
-    row=dict(visible_record(db,params,rid))
+    employee_access(request, db, "finance:paid:query")
+    row=db.execute(text("SELECT "+COLUMNS+""",r.country,r.urgent,r.cooperation_month AS "cooperationMonth",
+        r.remark,r.payee_info,paid.paid_at AS "paidAt" """+SOURCE+
+        "LEFT JOIN finance_paid_payment paid ON paid.application_no=r.application_no WHERE r.id=:id"),
+        {"id":rid}).mappings().one_or_none()
+    if row is None:
+        raise HTTPException(404,"申请不存在或无权查看")
+    row = dict(row)
     row["payeeInfo"]=row.pop("payee_info")
     row["hasPayeeInfo"]=bool(row["payeeInfo"])
     row["history"]=db.execute(text("""SELECT e.action,e.note,e.snapshot,e.created_at AS "createdAt",u.nickname AS actor
@@ -92,8 +80,7 @@ def detail(rid:int,request:Request,db:Session=Depends(database)):
 
 @router.get("/{rid:int}/file/{purpose}")
 def download(rid:int,purpose:Literal["receipt","cooperation"],request:Request,db:Session=Depends(database)):
-    params=reading_params(request,db)
-    visible_record(db,params,rid)
+    employee_access(request, db, "finance:paid:query")
     f=db.execute(text("SELECT filename,media_type,content FROM finance_request_file WHERE request_id=:id AND purpose=:purpose"),{"id":rid,"purpose":purpose}).one_or_none()
     if not f:
         raise HTTPException(404,"附件不存在")

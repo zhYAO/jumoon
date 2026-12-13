@@ -44,7 +44,7 @@ def test_finance_project_currency_and_record_visibility(employee):
             {"no": uuid4().hex, "pid": pid, "person": person, "currency": currency, "amount": amount})
     query = {"projectId":pid,"currency":"USD"}
     page = client.get(PAID, headers=headers, params=query).json()["data"]
-    assert page["total"] == 1 and page["list"][0]["amount"] == '10.10'
+    assert page["total"] == 2 and {r["amount"] for r in page["list"]} == {"10.10", "20.20"}
     role(db, uid, "manager")
     totals = client.get(SUMMARY, headers=headers, params=query).json()["data"]
     assert totals["total"] == "30.30" and totals["count"] == 2
@@ -85,7 +85,8 @@ def test_finance_overview_keeps_currencies_and_visible_records_separate(employee
         return response.json()["data"]
 
     query = {"projectId": "all", "currency": "all"}
-    overview = read(SUMMARY, **query)
+    overview = read(SUMMARY)
+    assert overview == read(SUMMARY, **query)
     assert (overview["projectId"], overview["currency"], overview["currencies"]) == ("all", "all", ["JPY", "USD"])
     assert (overview["total"], overview["count"], overview["months"], overview["methods"]) == ("0.00", 3, [], [])
     jpy, usd = overview["byCurrency"]
@@ -105,10 +106,12 @@ def test_finance_overview_keeps_currencies_and_visible_records_separate(employee
     ]
     assert read(SUMMARY, projectId=empty, currency="all")["byCurrency"] == []
 
-    page = read(PAID, **query)
-    assert (page["total"], page["methods"]) == (3, ["Bank", "Wise"])
+    page = read(PAID)
+    assert page == read(PAID, **query)
+    assert (page["total"], page["methods"]) == (4, ["Bank", "Wise"])
+    assert page["currencies"] == ["CNY", "JPY", "USD"]
     assert [(r["applicationNo"], r["projectId"], r["currency"], r["amount"]) for r in page["list"]] == [
-        ("OVERVIEW-3", second, "JPY", "90071992547409.93"), ("OVERVIEW-2", second, "USD", "0.20"),
+        ("OVERVIEW-4", first, "CNY", "50.00"), ("OVERVIEW-3", second, "JPY", "90071992547409.93"), ("OVERVIEW-2", second, "USD", "0.20"),
         ("OVERVIEW-1", first, "USD", "0.10"),
     ]
     assert read(PAID, **query, paidOn="2026-11-01", method="Wise", keyword="overview")["total"] == 1
@@ -144,7 +147,7 @@ def test_protected_password_reset_revokes_sessions(employee):
     new = client.post(AUTH+"/login",json={**login,"password":payload["password"]}).json()["data"]
     assert new["mustChangePassword"] is True
 
-def test_operator_scope_stays_personal_when_combined_with_another_role(employee):
+def test_payment_read_is_shared_independent_of_role_scope(employee):
     client, db, uid, credentials = employee
     dept = db.scalar(text("INSERT INTO iam_dept(name) VALUES ('同部门') RETURNING id"))
     colleague, _ = account(db, "bd")
@@ -157,7 +160,7 @@ def test_operator_scope_stays_personal_when_combined_with_another_role(employee)
         recorded_by,currency,amount,method,paid_at)
         VALUES (:no,:p,'达人',:u,:u,'USD',100,'PayPal',now())"""), {"no":uuid4().hex,"p":project,"u":colleague})
     headers = auth(client, credentials)
-    assert client.get(PAID, headers=headers, params={"projectId":project}).json()["data"]["total"] == 0
+    assert client.get(PAID, headers=headers, params={"projectId":project}).json()["data"]["total"] == 1
     role(db, uid, "bd")
     assert client.get(PAID, headers=headers, params={"projectId":project}).json()["data"]["total"] == 1
 

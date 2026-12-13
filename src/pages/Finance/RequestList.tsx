@@ -53,8 +53,8 @@ export default function RequestList({ view }: { view: View }) {
   const fields = {
     search: <PaymentSearch key={'search' + resetCount} name="搜索付款申请" value={filters.keyword}
       placeholder={view === 'mine' ? '申请编号 / 达人' : '申请编号 / 达人 / 发起人'} apply={keyword => filter({ keyword })} />,
-    project: <label key="project">项目<Select aria-label="项目" allowClear placeholder="全部项目" value={filters.projectId} onChange={projectId => filter({ projectId })}
-        options={projects.map(p => ({ value:p.id,label:p.name }))} /></label>,
+    project: <label key="project">项目<Select aria-label="项目" value={filters.projectId ?? 'all'} onChange={value => filter({ projectId: typeof value === 'number' ? value : undefined })}
+        options={[{ value:'all',label:'所有项目' }, ...projects.map(p => ({ value:p.id,label:p.name }))]} /></label>,
     state: <label key="state">申请状态<Select aria-label="申请状态" allowClear placeholder={view === 'queue' ? '全部待办' : '全部状态'} value={filters.state}
         options={Object.entries(states).filter(([k]) => view !== 'queue' || k === 'approved' || k === 'pending').map(([value,label]) => ({ value,label }))}
         onChange={state => filter({ state })} /></label>,
@@ -72,7 +72,7 @@ export default function RequestList({ view }: { view: View }) {
     </section>
     <PaymentResults<RequestRow>
       title={view === 'queue' ? '付款待办' : '申请记录'}
-      description={filters.method && view === 'queue' ? '已选付款方式 · ' + filters.method.split(',').join('、') : view === 'mine' ? '仅显示本人发起的申请' : view === 'queue' ? '待审核和待付款的申请由财务共同处理' : '记录按角色数据范围展示'}
+      description={filters.method && view === 'queue' ? '已选付款方式 · ' + filters.method.split(',').join('、') : view === 'mine' ? '仅显示本人发起的申请' : view === 'queue' ? '待审核和待付款的申请由财务共同处理' : '显示所有人的付款申请'}
       actions={(access.canImportPayments || access.canExportPayments) && <Space wrap>
         {access.canImportPayments && <Button onClick={() => setExcel('import')}>导入付款明细表</Button>}
         {access.canExportPayments && <Button onClick={() => setExcel('export')}>导出付款明细表</Button>}
