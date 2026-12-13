@@ -62,7 +62,7 @@ class Employee:
 
 assert os.getuid() != 0
 assert json.loads(request("/admin-api/healthz")[1]) == {
-    "ready": True, "version": os.environ["EXPECTED_SHA"], "revision": "0017_employee_deletion"}
+    "ready": True, "version": os.environ["EXPECTED_SHA"], "revision": "0018_business_deletion"}
 assert request("/__jumoon_uat_vhost")[1].strip() == b"jumoon-uat"
 head, page = request("/login")
 assert head["Cache-Control"] == "no-store" and request("/finance/payments")[1] == page
@@ -176,3 +176,15 @@ with ThreadPoolExecutor(max_workers=4) as readers:
         assert employee.api(AUTH + "login", {"email": email, "password": temporary})["mustChangePassword"]
         request(AUTH + "logout", "POST", {}, headers=employee.headers)
 print("Post-attachment login OK")
+
+# Exercise the same endpoints through Nginx, in the isolated stack only.
+admin.api(f"/admin-api/project/delete?id={project}", method="DELETE", status=409)
+assert admin.api(item+"?version=3", method="DELETE")
+assert admin.api("/admin-api/finance/summary")["count"] == 0
+assert admin.api("/admin-api/finance/paid-page")["total"] == 0
+admin.api(item, status=404)
+admin.api(item+"/file/cooperation", status=404)
+unused = admin.api("/admin-api/project/create", {"name": "Delete smoke", "requestId": str(uuid4())})
+assert admin.api(f"/admin-api/project/delete?id={unused}", method="DELETE")
+assert admin.api("/admin-api/project/page")["total"] == 1
+print("Deletion, linked project guard, payment totals and attachment visibility OK")

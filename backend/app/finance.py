@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import database
-from app.iam.permissions import employee_access
+from app.iam.permissions import authorized_employee, can_delete_business_record, employee_access
 from app.iam.scope import visible_employees
 
 router = APIRouter(prefix="/admin-api/finance")
@@ -21,13 +21,16 @@ PAID_KEYWORD_MATCH = """(strpos(lower(paid.application_no),lower(:keyword))>0
 
 # The dashboard and workbook still apply the employee scope. Payment management
 # grants read access across the ledger, independently of review or export rights.
-ALL_PAID = "WITH visible_paid AS (SELECT * FROM finance_paid_payment) "
-SCOPE = visible_employees(operator_is_personal=True) + """, visible_paid AS (
-    SELECT p.* FROM finance_paid_payment p
-    WHERE p.applicant_id=:uid OR p.recorded_by=:uid
+# Keep the immutable settlement for audit but exclude deleted requests from every read.
+ACTIVE_PAID = """SELECT p.* FROM finance_paid_payment p
+    WHERE NOT EXISTS (SELECT FROM finance_request r
+                      WHERE r.application_no=p.application_no AND r.deleted_at IS NOT NULL)"""
+ALL_PAID = "WITH visible_paid AS (" + ACTIVE_PAID + ") "
+SCOPE = visible_employees(operator_is_personal=True) + ", visible_paid AS (" + ACTIVE_PAID + """
+    AND (p.applicant_id=:uid OR p.recorded_by=:uid
        OR p.applicant_id IN (SELECT id FROM visible_employee)
        OR p.recorded_by IN (SELECT id FROM visible_employee)
-       OR EXISTS (SELECT 1 FROM viewer WHERE code='super_admin' OR data_scope=1)
+       OR EXISTS (SELECT 1 FROM viewer WHERE code='super_admin' OR data_scope=1))
 )
 """
 PROJECT_SELECTION = " FROM visible_paid AS paid WHERE (cast(:project AS bigint) IS NULL OR paid.project_id=:project)"
@@ -36,7 +39,7 @@ SELECTION = PROJECT_SELECTION + " AND (cast(:currency AS varchar) IS NULL OR pai
 
 def selection(db, uid, project, currency, *, scope):
     params = {"uid": uid}
-    projects = [dict(row) for row in db.execute(text("SELECT id,name FROM finance_project ORDER BY id")).mappings()]
+    projects = [dict(row) for row in db.execute(text("SELECT id,name FROM finance_project WHERE deleted_at IS NULL ORDER BY id")).mappings()]
     if project is None:
         project = "all"
     if project != "all" and not any(row["id"] == project for row in projects):
@@ -88,7 +91,7 @@ def paid_page(request: Request, projectId: PROJECT = None, currency: CURRENCY = 
               keyword: Annotated[str, Query(max_length=PAID_KEYWORD_MAX_LENGTH)] = "",
               method: Annotated[str, Query(max_length=100)] = "", paidOn: date | None = None,
               pageNo: Annotated[int, Query(ge=1, le=10000000)] = 1, db: Session = Depends(database)):
-    user = employee_access(request, db, "finance:paid:query")
+    user, info = authorized_employee(request, db, "finance:paid:query")
     params, result = selection(db, user.id, projectId, currency, scope=ALL_PAID)
     result["methods"] = db.scalars(text(ALL_PAID + "SELECT DISTINCT method" + SELECTION + " ORDER BY method"), params).all()
     params.update(keyword=keyword.strip(), method=method, day=paidOn,
@@ -100,12 +103,16 @@ def paid_page(request: Request, projectId: PROJECT = None, currency: CURRENCY = 
           AND (:keyword='' OR """ + PAID_KEYWORD_MATCH + """)
     ), page AS (SELECT * FROM filtered ORDER BY paid_at DESC,id DESC LIMIT :size OFFSET :offset)
     SELECT totals.total,p.id,p.application_no AS "applicationNo",p.creator_name AS "creatorName",
-           r.id AS "requestId", EXISTS (SELECT 1 FROM finance_request_file f WHERE f.request_id=r.id AND f.purpose='receipt') AS "hasReceipt",u.nickname AS applicant,
+           r.id AS "requestId",r.version,r.applicant_id, EXISTS (SELECT 1 FROM finance_request_file f WHERE f.request_id=r.id AND f.purpose='receipt') AS "hasReceipt",u.nickname AS applicant,
            p.project_id AS "projectId",p.currency,p.method,p.amount::text AS amount,p.paid_at AS "paidAt"
     FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page p ON true
-    LEFT JOIN finance_request r ON r.application_no=p.application_no
+    LEFT JOIN finance_request r ON r.application_no=p.application_no AND r.deleted_at IS NULL
     LEFT JOIN iam_user u ON u.id=p.applicant_id ORDER BY p.paid_at DESC,p.id DESC
     """), params).mappings().all()
-    result.update(total=rows[0]["total"], list=[{k:v for k,v in row.items() if k!="total"}
-                                                for row in rows if row["id"] is not None])
+    items = [dict(row) for row in rows if row["id"] is not None]
+    for item in items:
+        item.pop("total")
+        applicant = item.pop("applicant_id")
+        item["canDelete"] = applicant is not None and can_delete_business_record(user, info, applicant)
+    result.update(total=rows[0]["total"], list=items)
     return {"code": 0, "data": result, "msg": ""}

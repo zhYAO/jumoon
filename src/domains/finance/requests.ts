@@ -14,6 +14,7 @@ export type PaymentFields = {
   country?: string; urgent?: boolean; cooperationMonth?: string; remark?: string; attachment?: Attachment;
 };
 export type RequestRow = {
+  canDelete: boolean;
   id: number; applicationNo: string; projectId: number; project: string; applicantId: number; applicant: string;
   creatorName: string; amount: string; currency: string; method: string; state: PaymentState; version: number; createdAt: string | null;
 };
@@ -27,6 +28,9 @@ export type ActionBody = { action: Action; version: number; reason?: string; pay
 const path = '/admin-api/finance/requests';
 export const requests = {
   page: (params: Filters) => apiRequest<{ list: RequestRow[]; total: number; projects: ProjectOption[] }>(path + '/page', { params, skipErrorToast: true }),
+  remove: (id: number, version: number) => apiRequest<boolean>(path + '/' + id, {
+    method: 'DELETE', params: { version }, skipErrorToast: true,
+  }),
   detail: (id: number) => apiRequest<RequestDetail>(path + '/' + id, { skipErrorToast: true }),
   create: (data: PaymentFields, requestId: string) => apiRequest<number>(path + '/create', { method: 'POST', data: { ...data, requestId }, timeout: 0, skipErrorToast: true }),
   act: (id: number, data: ActionBody, requestId: string) => apiRequest<number>(path + '/' + id + '/action', { method: 'PUT', data: { ...data, requestId }, timeout: 0, skipErrorToast: true }),

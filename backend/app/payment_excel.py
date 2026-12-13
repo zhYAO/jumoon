@@ -46,7 +46,7 @@ def export(request:Request,view:Literal["mine","queue","all","paid"],projectId:P
     if view=="queue" and not review:
         raise HTTPException(403,"无权导出财务待办")
     params={"uid":actor.id,"review":review}
-    conditions=[EXPORT_VISIBLE]
+    conditions=["r.deleted_at IS NULL", EXPORT_VISIBLE]
     if view=="mine":
         conditions.append("r.applicant_id=:uid")
     elif view=="queue":
@@ -144,7 +144,11 @@ def validate(fields,project_ids,employees):
 def process(db,actor,file,selected=None):
     sheet,source=rows_from_upload(file)
     project_ids=defaultdict(list)
-    for pid,name in db.execute(text("SELECT id,name FROM finance_project")):
+    # Confirmation must serialize against project deletion, just like form submission.
+    projects = "SELECT id,name FROM finance_project WHERE deleted_at IS NULL"
+    if selected is not None:
+        projects += " ORDER BY id FOR KEY SHARE"
+    for pid,name in db.execute(text(projects)):
         project_ids[name].append(pid)
     employees=defaultdict(set)
     for uid,email,nickname in db.execute(text("SELECT id,email,nickname FROM iam_user")):

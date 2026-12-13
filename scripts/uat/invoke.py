@@ -131,7 +131,7 @@ def public_get(url):
 
 def verify_public(env):
     require(re.fullmatch("[0-9a-f]{40}", env["GITHUB_SHA"]), "invalid Git SHA")
-    expected = {"ready": True, "revision": "0017_employee_deletion", "version": env["GITHUB_SHA"]}
+    expected = {"ready": True, "revision": "0018_business_deletion", "version": env["GITHUB_SHA"]}
     checks = (
         (f"https://{DOMAIN}/admin-api/healthz", lambda data: json.loads(data) == expected, "public UAT version mismatch"),
         (f"https://{DOMAIN}/login", lambda data: b"/umi.js" in data, "invalid public login page"),

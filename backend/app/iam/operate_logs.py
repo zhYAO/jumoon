@@ -31,7 +31,13 @@ PROJECT_QUERY = """SELECT 'project' AS module_code,p.id,p.created_at,'新建项�
                           a.email AS actor,a.nickname AS nickname,true AS legacy_nickname,p.name AS target
                    FROM finance_project p JOIN iam_user a ON a.id=p.owner_id
                    WHERE p.creation_key IS NOT NULL AND p.created_at IS NOT NULL"""
-MODULE_QUERIES = {"project": PROJECT_QUERY,
+# A project has one creation and at most one deletion. Preserve existing positive
+# creation IDs and use the matching negative ID for the deletion detail.
+PROJECT_DELETED = """SELECT 'project' AS module_code,-p.id AS id,p.deleted_at AS created_at,'删除项目' AS action,
+                            0 AS result_code,a.email AS actor,a.nickname AS nickname,true AS legacy_nickname,p.name AS target
+                     FROM finance_project p JOIN iam_user a ON a.id=p.deleted_by
+                     WHERE p.deleted_at IS NOT NULL"""
+MODULE_QUERIES = {"project": PROJECT_QUERY + " UNION ALL " + PROJECT_DELETED,
                   "user": f"SELECT {USER_COLUMNS} {USER_SOURCE}",
                   "payment": f"SELECT {PAYMENT_COLUMNS} {PAYMENT_SOURCE}"}
 
@@ -104,16 +110,19 @@ def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=
 
 
 @router.get("/get", dependencies=[Depends(audit_reader)])
-def detail(id: Annotated[int, Query(gt=0)], module: str = "user", db: Session = Depends(database)):
+def detail(id: Annotated[int, Query(ge=-9223372036854775807, le=9223372036854775807)], module: str = "user", db: Session = Depends(database)):
+    if id == 0 or (id < 0 and module != "project"):
+        raise HTTPException(422, "日志编号无效")
     if module == "payment":
         row = db.execute(text(f"""SELECT {PAYMENT_COLUMNS},p.name AS project_name {PAYMENT_SOURCE}
                                   JOIN finance_project p ON p.id=r.project_id WHERE e.id=:id"""), {"id": id}).one_or_none()
         if row is not None:
             return {"code": 0, "data": {**event(row), "projectName": row.project_name, "changes": None}, "msg": ""}
     elif module == "project":
-        row = db.execute(text(PROJECT_QUERY + " AND p.id=:id"), {"id": id}).one_or_none()
+        query = PROJECT_QUERY if id > 0 else PROJECT_DELETED
+        row = db.execute(text(query + " AND p.id=:id"), {"id": abs(id)}).one_or_none()
         if row is not None:
-            return {"code": 0, "data": {**event(row), "changes": f"新建项目「{row.target}」。"}, "msg": ""}
+            return {"code": 0, "data": {**event(row), "changes": f"{row.action}「{row.target}」。"}, "msg": ""}
     elif module in ("", "user", "system"):
         row = db.execute(text(f"SELECT {USER_COLUMNS},l.changes {USER_SOURCE} WHERE l.id=:id"), {"id": id}).one_or_none()
         if row is not None:

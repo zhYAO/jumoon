@@ -11,7 +11,7 @@
 | 推送至 `uat`，发布开关开启 | 按合并 SHA 构建[单个应用镜像](../Dockerfile.uat)，推到上海 ACR，按摘要拉回并测试。通过 OIDC 调用指定云助手命令，按同一摘要切换。最后从外部核对 HTTPS、提交和共机健康 |
 | 其他分支，包括 `main` | 本工作流不会推送镜像或部署。正式环境另行接入 |
 
-首版保持 `pnpm dev:all`、业务接口、数据库 0017 和现有附件格式。日常验收覆盖员工、权限、项目、付款、常用 Excel 与 **6 MiB** 附件。UAT 镜像固定 [glibc 大块内存分配阈值](https://sourceware.org/glibc/manual/latest/html_node/Memory-Allocation-Tunables.html)为 128 KiB，隔离测试会连续新增、下载并校验 9 份 6 MiB 附件，每 3 份重测登录，核实服务没有重启。25 MiB 经过 Base64 编码会超过当前 28 MiB 入口限制，另行验证。切换期间有短暂中断，旧标签页可能需要刷新。
+当前 UAT 使用数据库 0018，保留 `pnpm dev:all` 和现有附件格式。日常验收覆盖员工、权限、项目、付款、常用 Excel 与 **6 MiB** 附件。UAT 镜像固定 [glibc 大块内存分配阈值](https://sourceware.org/glibc/manual/latest/html_node/Memory-Allocation-Tunables.html)为 128 KiB，隔离测试会连续新增、下载并校验 9 份 6 MiB 附件，每 3 份重测登录，核实服务没有重启。25 MiB 经过 Base64 编码会超过当前 28 MiB 入口限制，另行验证。切换期间有短暂中断，旧标签页可能需要刷新。
 
 登录高峰由 [Nginx 排队](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html)，首个请求直接处理，最多再排 4 个，间隔约 1.5 秒放行。登录、改密、付款写入、附件和 Excel 共用[一次一个重请求的限制](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html)。队列已满或放行时仍有重请求在执行，会收到 429 和中文提示，请稍后重试。
 
@@ -59,15 +59,24 @@ openssl x509 -in pull.crt -outform DER | base64 -w0
 | `/opt/jumoon/.env.uat` | root 所有、权限 600。包含 `POSTGRES_USER`、`POSTGRES_DB`、`POSTGRES_PASSWORD`、`PG_IMAGE`、`DATABASE_URL`、`MIGRATE_DATABASE_URL`。将 `PG_IMAGE` 固定为现有镜像对应的 `postgres:18@sha256:…`。应用镜像由脚本指定 |
 | `/etc/nginx/conf.d/uat.zimage.store.conf` | 保留旧站点副本在加载目录外。核实证书、入口和 `127.0.0.1:18443`，只换 UAT 站点。执行 `nginx -t` 再平滑重载。验证 `/__jumoon_uat_vhost`、明文 API 403、ZImage 本机与公网健康。失败立即还原站点 |
 
-- **只复用已核实的库。** 项目 `jumoon-uat` 的现有 `db` 容器须挂载外部卷 `jumoon-uat_pgdata` 到 `/var/lib/postgresql`，PGDATA 为其下的 `18/docker`。核实原始 PG 版本、镜像 ID、容器限制、库名与用户、实际数据、无其他挂载者。已有 0017 直接复用。卷、版本或权限不明时停止。容器若需调整，单独安排维护，核实数据一致后再放行。脚本不会为缺失的数据库容器建库。
-- **区分三个账号。** 两个 URL 使用 `postgresql+psycopg://用户:密码@db/库名` 格式，指向同一 UAT 库。独立的迁移用户可建表，独立的应用用户只使用 schema、读写业务表、使用序列并读取 `alembic_version`。核对已有对象授权及迁移用户的默认授权。只有亲自确认这是待初始化的空库后，才由 root 一次性创建 `/opt/jumoon/uat/approved-empty-db` 空文件。标记在迁移前消耗。已有数据不自动升级或降级。
+- **只复用已核实的库。** 项目 `jumoon-uat` 的现有 `db` 容器须挂载外部卷 `jumoon-uat_pgdata` 到 `/var/lib/postgresql`，PGDATA 为其下的 `18/docker`。核实原始 PG 版本、镜像 ID、容器限制、库名与用户、实际数据、无其他挂载者。已有 0018 直接复用，0017 按下文单次升级。卷、版本或权限不明时停止。容器若需调整，单独安排维护，核实数据一致后再放行。脚本不会为缺失的数据库容器建库。
+- **区分三个账号。** 两个 URL 使用 `postgresql+psycopg://用户:密码@db/库名` 格式，指向同一 UAT 库。独立的迁移用户可建表，独立的应用用户只使用 schema、读写业务表、使用序列并读取 `alembic_version`。核对已有对象授权及迁移用户的默认授权。只有亲自确认这是待初始化的空库后，才由 root 一次性创建 `/opt/jumoon/uat/approved-empty-db` 空文件。标记在迁移前消耗。已有数据只允许下文指定的升级，不自动降级。
 - **共享资源。** 预留至少 3 GiB 磁盘和镜像解压空间。冷启动要求可用内存至少 720 MiB。升级停旧版前，可用内存加上旧应用能释放的独占匿名内存保守估计须达到 464 MiB。若无法测算，只计可用内存。仅数据库运行时、启动应用前均须实测可用内存至少 464 MiB。运行中至少 128 MiB。应用 320 MiB、数据库 256 MiB、迁移 192 MiB。迁移和应用分时运行。不得执行全局清理或删除 UAT 卷。
+
+## 单次升级 0017 → 0018
+
+迁移只为项目、付款申请增加删除时间、操作人、完整性约束和索引。旧版无法识别被逻辑删除的记录。升级前核对迁移账号拥有两张表，且有权限引用员工表。在隔离库演练带数据迁移并核对行数。
+
+1. 先通过 PR 检查。按上文校验并安装同一提交的 `release.py`，保留原脚本。只在已批准升级的上海主机操作。
+2. 合并至 uat 后，在发起云助手部署前，将完整的 40 位合并提交 SHA 单独一行写入 `/opt/jumoon/uat/approved-0018`（root，600）。不匹配时脚本在停服前退出。
+3. 脚本核对上一版 0017 和候选镜像，停止旧应用，用同一候选摘要运行迁移，再验证数据库为 0018 并启动应用。成功后清除标记。后续 0018 版本间切换无需此标记。
+4. 若升级失败且库仍为 0017，脚本尝试恢复旧应用。已升到 0018 后禁止切回 0017 镜像。若首次启动失败，先查明失败原因，确认旧应用已停、库为 0018 且发布状态仍记录 0017，再用核准的 0018 镜像向前恢复。标记必须匹配重试的提交。重试不会再次迁移。
 
 ## 故障处理
 
 1. **结果未知先查终态。** 看 Actions 日志和摘要，按 InvokeId 查云助手，核对运行容器摘要、`/admin-api/healthz` 的版本和 `/opt/jumoon/uat/versions.json`。外网检查失败时复核另一个网络。未确认终态前不重复调用。过期提交不重新部署。
 2. **切换失败。** 预检未通过时保留原服务。切换后验收失败且库兼容时自动恢复上个已验收摘要，本次运行仍失败。首发没有旧版本时停止新应用并恢复数据库原启停状态。切换时共机告急优先停 UAT、保留卷、复测 ZImage。
-3. **人工回退。** 确认无在途任务、当前与上一版镜像仍在、数据库均兼容 0017。运行 `sudo /usr/bin/python3 -I /opt/jumoon/uat/release.py --rollback`，核对 HTTPS 登录、业务数据、版本和 ZImage。脚本持同一把锁，验收后原子交换 `versions.json` 的 `current` 与 `previous`。再次执行会切回另一版。若主机文件变更，先确认兼容，必要时恢复对应文件。保留两版镜像和配置。项目沿用不备份决定，镜像回退无法恢复数据库内容。
+3. **人工回退。** 确认无在途任务、当前与上一版镜像仍在、两个镜像记录的数据库版本一致且匹配现库。运行 `sudo /usr/bin/python3 -I /opt/jumoon/uat/release.py --rollback`，核对 HTTPS 登录、业务数据、版本和 ZImage。脚本持同一把锁，验收后原子交换 `versions.json` 的 `current` 与 `previous`。再次执行会切回另一版。若主机文件变更，先确认兼容，必要时恢复对应文件。保留两版镜像和配置。项目沿用不备份决定，镜像回退无法恢复数据库内容。
 
 ## 历史设计
 

@@ -38,7 +38,7 @@ class PublicHTTPS(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.summary = Path(folder.name) / "summary"
         self.env = {"GITHUB_SHA": SHA, "GITHUB_STEP_SUMMARY": str(self.summary)}
-        self.health = json.dumps({"ready": True, "revision": "0017_employee_deletion", "version": SHA}).encode()
+        self.health = json.dumps({"ready": True, "revision": "0018_business_deletion", "version": SHA}).encode()
 
     @patch("invoke.call")
     @patch("invoke.time.sleep")
@@ -298,6 +298,72 @@ class Upgrade(unittest.TestCase):
 
     def deploy(self):
         release.deploy(self.candidate, {"current": self.previous}, self.repo)
+
+    def approve_upgrade(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        marker = Path(folder.name) / "approved-0018"
+        marker.write_text(SHA)
+        override = patch.object(release, "UPGRADE_APPROVAL", marker)
+        override.start()
+        self.addCleanup(override.stop)
+        self.previous["revision"] = release.LEGACY_REVISION
+        return marker
+
+    def test_upgrade_requires_approved_sha_before_stopping_worker(self):
+        marker = self.approve_upgrade()
+        marker.write_text("d" * 40)
+        with self.assertRaisesRegex(RuntimeError, "explicit approval"):
+            self.deploy()
+        self.pull.assert_not_called()
+        self.switch.assert_not_called()
+        self.assertEqual(self.dc.call_count, 1)
+
+    def test_upgrade_after_stop_preserves_previous_and_consumes_approval(self):
+        marker = self.approve_upgrade()
+        self.revision.side_effect = [release.LEGACY_REVISION, release.LEGACY_REVISION, release.REVISION]
+        self.deploy()
+        self.assertEqual(self.dc.call_args_list[-2:], [
+            call("stop", "app"),
+            call("--profile", "migration", "run", "--rm", "-T", "--no-deps", "--pull", "never",
+                 "migrate", "alembic", "upgrade", release.REVISION, timeout=120)])
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.save.call_args.args[0]["revision"], release.REVISION)
+        self.assertEqual(self.save.call_args.args[1], self.previous)
+
+    def test_failed_upgrade_restores_only_compatible_image(self):
+        marker = self.approve_upgrade()
+        self.revision.return_value = release.LEGACY_REVISION
+        with self.assertRaisesRegex(RuntimeError, "migration failed"):
+            self.deploy()
+        self.switch.assert_called_once_with(self.previous)
+        self.assertTrue(marker.exists())
+        self.save.assert_not_called()
+
+    def test_failed_start_after_migration_never_exposes_deleted_data(self):
+        self.approve_upgrade()
+        self.revision.side_effect = [release.LEGACY_REVISION, release.LEGACY_REVISION,
+                                     release.REVISION, release.REVISION]
+        self.switch.side_effect = RuntimeError("start failed")
+        with self.assertRaisesRegex(RuntimeError, "old image blocked"):
+            self.deploy()
+        self.switch.assert_called_once()
+        self.save.assert_not_called()
+
+    def test_retry_after_migration_requires_approval_and_skips_migration(self):
+        marker = self.approve_upgrade()
+        self.dc.return_value = ""
+        self.deploy()
+        self.assertEqual(self.dc.call_count, 1)
+        self.switch.assert_called_once()
+        self.assertFalse(marker.exists())
+
+    def test_cross_revision_rollback_blocked_before_cutover(self):
+        self.approve_upgrade()
+        with self.assertRaisesRegex(RuntimeError, "cross-revision"):
+            release.deploy(self.previous, {"current": self.candidate}, self.repo, rollback=True)
+        self.switch.assert_not_called()
+        self.assertEqual(self.dc.call_count, 1)
 
     def test_low_headroom_prevents_cutover(self):
         self.capacity.side_effect = [None, None, RuntimeError("low memory")]

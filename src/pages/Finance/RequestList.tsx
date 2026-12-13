@@ -6,6 +6,7 @@ import { requests, methods, states, type Filters, type RequestRow, type View } f
 import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
 import type { DialogMode } from './PaymentDialog';
+import { DeletePayment } from './DeletePayment';
 import PaymentSearch from './PaymentSearch';
 import PaymentMethodFilter from './PaymentMethodFilter';
 import PaymentResults from './PaymentResults';
@@ -48,7 +49,8 @@ export default function RequestList({ view }: { view: View }) {
       {access.canRequestPayment && (own || manager) && ['pending','approved'].includes(row.state) && choose('withdraw','撤回')}
       {access.canRequestPayment && own && ['withdrawn','returned'].includes(row.state) && choose('resubmit',row.state === 'returned' ? '补充资料' : '修改并重提')}
       {access.canReviewPayment && row.state === 'pending' && choose('review','审批')}
-      {access.canReviewPayment && row.state === 'approved' && choose('pay','登记付款')}</Space>;
+      {access.canReviewPayment && row.state === 'approved' && choose('pay','登记付款')}
+      <DeletePayment row={row} refresh={retry} /></Space>;
   }
   const fields = {
     search: <PaymentSearch key={'search' + resetCount} name="搜索付款申请" value={filters.keyword}
