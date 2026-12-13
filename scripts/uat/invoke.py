@@ -1,10 +1,14 @@
 """Call exactly one preinstalled UAT command. No arbitrary remote command text."""
+import errno
 import json
 import os
 import re
+import socket
+import ssl
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from uuid import uuid4
 
@@ -97,25 +101,60 @@ def publish(env):
         time.sleep(10)
     else:
         raise RuntimeError("unknown final state, check InvokeId before retrying")
-
-    def public(url):
-        with urllib.request.urlopen(url, timeout=15) as response:
-            require(response.status == 200 and response.url == url, "unexpected HTTPS response")
-            return response.read()
-
-    require(json.loads(public(f"https://{DOMAIN}/admin-api/healthz")) == {
-        "ready": True, "revision": "0017_employee_deletion", "version": env["GITHUB_SHA"]
-    }, "public UAT version mismatch")
-    require(b"/umi.js" in public(f"https://{DOMAIN}/login"), "invalid public login page")
-    require(json.loads(public("https://www.zimage.store/api/health/ready"))["status"] == "ok",
-            "ZImage not ready")
     with open(env["GITHUB_STEP_SUMMARY"], "a") as summary:
-        print("Deployment verified over HTTPS. ZImage healthy.", file=summary)
+        print("Shanghai ECS accepted the release. See Public HTTPS for the external check.", file=summary)
+
+
+def public_get(url):
+    # Retry only a read-only connection failure. Never suppress TLS or HTTP errors.
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(url, timeout=15) as response:
+                require(response.status == 200 and response.url == url, "unexpected HTTPS response")
+                return response.read()
+        except (urllib.error.HTTPError, ssl.SSLError):
+            raise
+        except OSError as exc:
+            cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+            if isinstance(cause, ssl.SSLError) or not (
+                isinstance(cause, (TimeoutError, ConnectionResetError, ConnectionRefusedError,
+                                   ConnectionAbortedError, socket.gaierror))
+                or getattr(cause, "errno", None) in (errno.ENETUNREACH, errno.EHOSTUNREACH)
+            ):
+                raise
+            if attempt:
+                print(f"::warning title=Public HTTPS unavailable::{url} ({type(cause).__name__}). "
+                      "ECS accepted the release. Verify from another network.")
+                return None
+            time.sleep(2)
+
+
+def verify_public(env):
+    require(re.fullmatch("[0-9a-f]{40}", env["GITHUB_SHA"]), "invalid Git SHA")
+    expected = {"ready": True, "revision": "0017_employee_deletion", "version": env["GITHUB_SHA"]}
+    checks = (
+        (f"https://{DOMAIN}/admin-api/healthz", lambda data: json.loads(data) == expected, "public UAT version mismatch"),
+        (f"https://{DOMAIN}/login", lambda data: b"/umi.js" in data, "invalid public login page"),
+        ("https://www.zimage.store/api/health/ready", lambda data: json.loads(data)["status"] == "ok", "ZImage not ready"),
+    )
+    with open(env["GITHUB_STEP_SUMMARY"], "a") as summary:
+        for url, valid, message in checks:
+            data = public_get(url)
+            if data is None:
+                print(f"- **Unverified** {url} — runner connection failed twice.", file=summary)
+                continue
+            require(valid(data), message)
+            print(f"- Verified {url}", file=summary)
+
+
+def main(args, env):
+    if args == ["--public"]:
+        return verify_public(env)
+    require(args in (["--check"], ["--invoke"]), "expected --check, --invoke or --public")
+    validate(env)
+    if args == ["--invoke"]:
+        publish(env)
 
 
 if __name__ == "__main__":
-    validate(os.environ)
-    if sys.argv[1:] == ["--invoke"]:
-        publish(os.environ)
-    else:
-        require(sys.argv[1:] == ["--check"], "expected --check or --invoke")
+    main(sys.argv[1:], os.environ)

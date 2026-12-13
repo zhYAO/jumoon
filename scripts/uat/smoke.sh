@@ -51,10 +51,14 @@ printf '%s\n' "$password" | compose run --rm -T --no-deps app \
   python -m app.create_employee admin@example.invalid Admin --admin
 compose up -d --no-deps --wait --wait-timeout 120 app
 compose up -d --no-deps --wait --wait-timeout 90 portal
+smoke_result=0
 compose run --rm --no-deps -T -v "$SMOKE_DIR/certs/fullchain.pem:/tmp/ca.pem:ro" \
-  -e "TEST_PASSWORD=$password" -e "EXPECTED_SHA=$GITHUB_SHA" app python - < scripts/uat/smoke.py
+  -e "TEST_PASSWORD=$password" -e "EXPECTED_SHA=$GITHUB_SHA" app python - < scripts/uat/smoke.py || smoke_result=$?
 for service in app db; do
-  docker inspect --format '{{.State.Health.Status}} {{.RestartCount}} {{.State.OOMKilled}}' \
-    "$(compose ps -q "$service")" | grep -Fx 'healthy 0 false'
+  state=$(docker inspect --format '{{.State.Health.Status}} {{.RestartCount}} {{.State.OOMKilled}}' \
+    "$(compose ps -a -q "$service")")
+  echo "$service health, restarts, OOM: $state"
+  test "$state" = 'healthy 0 false'
   compose exec -T "$service" sh -c 'cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events || true'
 done
+exit "$smoke_result"
