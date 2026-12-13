@@ -154,15 +154,25 @@ employee.api(AUTH + "refresh-token", {}, status=401)
 print("Excel preview, deduplication, export, Beijing time, permissions and revocation OK")
 
 # Reading and writing a large JSON body can leave memory in the allocator.
-# Check a real password hash on the same worker after repeated file transfers.
+# Use new rows (not idempotent replays), concurrent reads, then a password hash.
 del download
-for batch in range(3):
-    for _ in range(3):
-        assert admin.api(PAY + "/create", payment) == rid
-        content = admin.api(item + "/file/cooperation")["content"]
-        assert base64.b64decode(content, validate=True) == raw
-        del content
-    print("6 MiB round trips before re-login:", 3 * (batch + 1), flush=True)
-    assert employee.api(AUTH + "login", {"email": email, "password": temporary})["mustChangePassword"]
-    request(AUTH + "logout", "POST", {}, headers=employee.headers)
+with ThreadPoolExecutor(max_workers=4) as readers:
+    for batch in range(3):
+        for _ in range(3):
+            raw = b"%PDF-" + os.urandom(6 * 1024**2 - 5)
+            payment.update(requestId=str(uuid4()), attachment={
+                "name": "sample.pdf", "content": base64.b64encode(raw).decode()})
+            created = admin.api(PAY + "/create", payment)
+            assert created != rid
+            queries = [readers.submit(admin.api, path) for path in (
+                "/admin-api/project/page", PAY + "/page?view=all",
+                "/admin-api/finance/summary", AUTH + "get-permission-info")]
+            content = admin.api(f"{PAY}/{created}/file/cooperation")["content"]
+            assert base64.b64decode(content, validate=True) == raw
+            del content
+            for query in queries:
+                query.result()
+        print("6 MiB round trips before re-login:", 3 * (batch + 1), flush=True)
+        assert employee.api(AUTH + "login", {"email": email, "password": temporary})["mustChangePassword"]
+        request(AUTH + "logout", "POST", {}, headers=employee.headers)
 print("Post-attachment login OK")
