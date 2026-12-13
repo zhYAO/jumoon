@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from app.db import database
 from app.finance import PAID_KEYWORD_MATCH, PAID_KEYWORD_MAX_LENGTH, PROJECT, SCOPE
-from app.iam.auth import same_origin
 from app.iam.permissions import authorized_employee, employee_access, has_permission
 from app.payment_forms import PaymentFields
 from app.payment_requests import REVIEW, SOURCE, new_request, record, settle
@@ -191,13 +190,13 @@ def process(db,actor,file,selected=None):
     return response(output)
 
 
-@router.post("/preview",dependencies=[Depends(same_origin)])
+@router.post("/preview")
 def preview(file:WorkbookFile,request:Request,db:Session=Depends(database)):
     actor=employee_access(request,db,IMPORT)
     return process(db,actor.id,file)
 
 
-@router.post("/confirm",dependencies=[Depends(same_origin)])
+@router.post("/confirm")
 def confirm(file:ConfirmFile,request:Request,db:Session=Depends(database)):
     actor=employee_access(request,db,IMPORT)
     return process(db,actor.id,file,set(file.rows))

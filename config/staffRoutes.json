@@ -1,0 +1,8 @@
+[
+  {"path": "/campaigns", "name": "项目管理", "component": "./Campaigns/ProjectDirectory", "icon": "ProjectOutlined"},
+  {"path": "/analytics", "name": "财务看板", "component": "./Finance/Dashboard", "icon": "BarChartOutlined"},
+  {"path": "/finance/payments", "name": "付款管理", "component": "./Finance/PaymentsWorkspace", "icon": "WalletOutlined"},
+  {"path": "/system/user", "name": "用户管理", "component": "./system/User", "access": "canUserList"},
+  {"path": "/system/role", "name": "角色管理", "component": "./system/Role", "access": "canRoleQuery"},
+  {"path": "/system/operate-log", "name": "操作日志", "component": "./system/OperateLog", "access": "canOperateLogQuery"}
+]

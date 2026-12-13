@@ -12,7 +12,6 @@ from .accounts import reset_password, set_employee_enabled
 from .audit import record_employee_event, role_change_text
 from .permissions import authorized_employee, employee_access, has_permission
 from .scope import visible_employees
-from .auth import same_origin
 from .sessions import hasher
 
 router = APIRouter(prefix="/admin-api/system")
@@ -114,7 +113,7 @@ class CreateEmployee(BaseModel):
     remark: Remark | None = None
 
 
-@router.post("/user/create", dependencies=[Depends(same_origin)])
+@router.post("/user/create")
 def create_employee(data: CreateEmployee, request: Request, creator=Depends(account_creator),
                     db: Session = Depends(database)) -> QueryResult[int]:
     """Persist the account, all selected roles and audit event in one transaction."""
@@ -213,7 +212,6 @@ def lock_managed_employee(db: Session, actor_id: int, target_id: int, *, allow_s
 
 @router.put("/user/update-password")
 def update_password(data: PasswordReset, request: Request, db: Session = Depends(database)):
-    same_origin(request)
     user = employee_access(request, db, "system:user:update-password")
     target = lock_managed_employee(db, user.id, data.id)
     reset_password(db, target, data.password)
@@ -230,7 +228,6 @@ class EmployeeStatus(BaseModel):
 @router.put("/user/update-status")
 def update_status(data: EmployeeStatus, request: Request, db: Session = Depends(database)):
     """Apply an authorized status change under the same lock as login."""
-    same_origin(request)
     user = employee_access(request, db, "system:user:update")
     target = lock_managed_employee(db, user.id, data.id)
     set_employee_enabled(db, target, enabled=data.status == 0)
@@ -249,7 +246,7 @@ class EmployeeUpdate(BaseModel):
     status: int | None = Field(default=None, strict=True, ge=0, le=1)
 
 
-@router.put("/user/update", dependencies=[Depends(same_origin)])
+@router.put("/user/update")
 def update_employee(data: EmployeeUpdate, request: Request, db: Session = Depends(database)) -> QueryResult[bool]:
     """Apply the submitted changes together under the target employee lock."""
     actor = employee_access(request, db, "system:user:update")
@@ -295,7 +292,7 @@ def update_employee(data: EmployeeUpdate, request: Request, db: Session = Depend
     return {"code": 0, "data": True, "msg": ""}
 
 
-@router.delete("/user/delete", dependencies=[Depends(same_origin)])
+@router.delete("/user/delete")
 def delete_employee(id: Annotated[int, Query(gt=0)], request: Request, db: Session = Depends(database)) -> QueryResult[bool]:
     actor = employee_access(request, db, "system:user:delete")
     target = lock_managed_employee(db, actor.id, id)

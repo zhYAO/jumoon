@@ -3,7 +3,7 @@ import logging
 from time import perf_counter
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -12,12 +12,12 @@ from app.payment_forms import validation_message as payment_validation_message
 from app.payment_requests import router as requests_router
 from app.projects import router as projects_router
 from app.finance import router as finance_router
-from app.iam.auth import router
+from app.iam.auth import router, same_origin
 from app.iam.roles import router as roles_router
 from app.iam.operate_logs import router as logs_router
 from app.iam.users import router as users_router
 
-app = FastAPI(title="JUMOON Admin API")
+app = FastAPI(title="JUMOON Admin API", dependencies=[Depends(same_origin)])
 app.include_router(router)
 app.include_router(users_router)
 app.include_router(roles_router)

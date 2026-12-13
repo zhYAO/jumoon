@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from app.db import database
 from app.finance import PAYMENT_PAGE_SIZE
-from app.iam.auth import same_origin
 from app.iam.permissions import authorized_employee, can_delete_business_record, employee_access, has_permission
 from app.iam.scope import visible_employees
 from app.payment_forms import Action, FileData, NewPayment, PaymentFields, digest
@@ -133,7 +132,7 @@ def record(db,rid,actor,action,key=None,fingerprint=None,note=""):
         {"rid":rid,"actor":actor,"action":LABELS[action],"note":note,"revision":action in ("create","resubmit"),"key":key,"digest":fingerprint})
 
 
-@router.post("/create",dependencies=[Depends(same_origin)])
+@router.post("/create")
 def create(data:NewPayment,request:Request,db:Session=Depends(database)):
     actor=employee_access(request,db,CREATE)
     fingerprint=digest(data)
@@ -152,7 +151,7 @@ def settle(db,rid,actor,paid_at):
          :actor,currency,amount,method,:paid FROM finance_request WHERE id=:id"""),{"id":rid,"actor":actor,"paid":paid_at})
 
 
-@router.put("/{rid:int}/action",dependencies=[Depends(same_origin)])
+@router.put("/{rid:int}/action")
 def transition(rid:int,data:Action,request:Request,db:Session=Depends(database)):
     reviewing=data.action in ("return","approve","pay")
     actor,info=authorized_employee(request,db,REVIEW if reviewing else CREATE)
@@ -187,7 +186,7 @@ def transition(rid:int,data:Action,request:Request,db:Session=Depends(database))
     return {"code":0,"data":rid,"msg":""}
 
 
-@router.delete("/{rid:int}", dependencies=[Depends(same_origin)])
+@router.delete("/{rid:int}")
 def delete_payment(rid: int, version: Annotated[int, Query(gt=0)], request: Request, db: Session = Depends(database)):
     actor, info = authorized_employee(request, db, "finance:paid:query")
     row = db.execute(text("""SELECT applicant_id,version FROM finance_request

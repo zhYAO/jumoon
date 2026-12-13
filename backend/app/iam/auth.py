@@ -11,7 +11,7 @@ from . import sessions
 from .permissions import permission_info
 
 
-def same_origin(request: Request):
+async def same_origin(request: Request):
     if request.method == "GET":
         return
     if (request.headers.get("origin") != os.environ["APP_ORIGIN"]
@@ -19,7 +19,7 @@ def same_origin(request: Request):
         raise HTTPException(403, "请求来源无效")
 
 
-router = APIRouter(prefix=sessions.COOKIE_PATH, dependencies=[Depends(same_origin)])
+router = APIRouter(prefix=sessions.COOKIE_PATH)
 dummy_hash = sessions.hasher.hash(os.urandom(32))
 
 

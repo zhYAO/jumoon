@@ -1,4 +1,16 @@
-export default [
+import staffRoutes from './staffRoutes.json';
+
+type Route = {
+  path: string;
+  name?: string;
+  layout?: false;
+  hideInMenu?: boolean;
+  wrappers?: string[];
+  icon?: string;
+  access?: string;
+} & ({ component: string; redirect?: never } | { redirect: string; component?: never });
+
+const routes: Route[] = [
   {
     path: '/login',
     layout: false,
@@ -17,12 +29,7 @@ export default [
     hideInMenu: true,
   },
 
-  { path: '/campaigns', name: '项目管理', component: './Campaigns/ProjectDirectory', icon: 'ProjectOutlined' },
-  { path: '/analytics', name: '财务看板', component: './Finance/Dashboard', icon: 'BarChartOutlined' },
-  { path: '/finance/payments', name: '付款管理', component: './Finance/PaymentsWorkspace', icon: 'WalletOutlined' },
-  { path: '/system/user', name: '用户管理', component: './system/User', access: 'canUserList' },
-  { path: '/system/role', name: '角色管理', component: './system/Role', access: 'canRoleQuery' },
-  { path: '/system/operate-log', name: '操作日志', component: './system/OperateLog', access: 'canOperateLogQuery' },
+  ...staffRoutes,
   // 先重定向，再由目标页面的 StaffGate 校验员工授权。
   { path: '/home', layout: false, redirect: '/' },
   { path: '/finance', layout: false, redirect: '/finance/payments' },
@@ -38,3 +45,5 @@ export default [
   { path: '/analytics/creators', layout: false, redirect: '/analytics' },
   { path: '*', layout: false, component: './404' },
 ];
+
+export default routes;

@@ -6,6 +6,8 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm run setup
 pnpm test
 pnpm exec tsc --noEmit
+pnpm build
+node scripts/check-bundle.mjs
 
 db=$(docker run --rm -d -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=empty_test \
   -p 127.0.0.1::5432 "$PG_IMAGE")

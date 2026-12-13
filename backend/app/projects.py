@@ -8,7 +8,6 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import database
-from app.iam.auth import same_origin
 from app.iam.permissions import authorized_employee, can_delete_business_record, employee_access
 
 router = APIRouter(prefix="/admin-api/project")
@@ -39,7 +38,7 @@ class ProjectCreate(BaseModel):
     requestId: UUID
 
 
-@router.post("/create", dependencies=[Depends(same_origin)])
+@router.post("/create")
 def create(data: ProjectCreate, request: Request, db: Session = Depends(database)):
     actor = employee_access(request, db, "project:create")
     params = {"owner":actor.id,"name":data.name,"key":data.requestId}
@@ -62,7 +61,7 @@ def create(data: ProjectCreate, request: Request, db: Session = Depends(database
     return {"code":0,"data":uid,"msg":""}
 
 
-@router.delete("/delete", dependencies=[Depends(same_origin)])
+@router.delete("/delete")
 def delete_project(id: Annotated[int, Query(gt=0)], request: Request, db: Session = Depends(database)):
     actor, info = authorized_employee(request, db, "project:query")
     # A create, resubmission or workbook import holds KEY SHARE until it commits.
