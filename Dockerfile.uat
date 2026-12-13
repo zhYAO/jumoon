@@ -26,7 +26,7 @@ COPY backend/migrations/ migrations/
 COPY backend/alembic.ini backend/site_entry.py ./
 COPY --from=web /ui/dist dist/
 USER 10001:10001
-ENV TARGET_REV=0017_employee_deletion
+ENV TARGET_REV=0018_business_deletion
 RUN test "$(alembic heads)" = "$TARGET_REV (head)" && test -s dist/index.html
 ARG GIT_SHA
 ARG HOST_CONFIG_SHA

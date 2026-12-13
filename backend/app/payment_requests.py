@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.db import database
 from app.finance import PAYMENT_PAGE_SIZE
 from app.iam.auth import same_origin
-from app.iam.permissions import authorized_employee, employee_access, has_permission
+from app.iam.permissions import authorized_employee, can_delete_business_record, employee_access, has_permission
 from app.iam.scope import visible_employees
 from app.payment_forms import Action, FileData, NewPayment, PaymentFields, digest
 
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/admin-api/finance/requests")
 CREATE, REVIEW = "finance:request:create", "finance:request:review"
 STATES = {"withdraw": ({"pending","approved"}, "withdrawn"), "resubmit": ({"withdrawn","returned"}, "pending"),
           "return": ({"pending"}, "returned"), "approve": ({"pending"}, "approved"), "pay": ({"approved"}, "paid")}
-LABELS = {"create":"提交付款申请", "withdraw":"撤回", "resubmit":"修改并重提", "return":"退回补充",
+LABELS = {"delete":"删除付款单", "create":"提交付款申请", "withdraw":"撤回", "resubmit":"修改并重提", "return":"退回补充",
           "approve":"通过审核", "pay":"登记付款", "import":"导入付款明细表"}
 COLUMNS = """r.id,r.application_no AS "applicationNo",r.project_id AS "projectId",p.name AS project,
     r.applicant_id AS "applicantId",u.nickname AS applicant,r.creator_name AS "creatorName",
@@ -34,7 +34,7 @@ def page(request: Request, view: Literal["mine","queue","all"]="mine", projectId
     params = {"uid": actor.id}
     if view=="queue" and not has_permission(info, REVIEW):
         raise HTTPException(403,"无权查看财务待办")
-    conditions=[]
+    conditions = ["r.deleted_at IS NULL"]
     if view=="mine":
         conditions.append("r.applicant_id=:uid")
     if view=="queue":
@@ -50,14 +50,17 @@ def page(request: Request, view: Literal["mine","queue","all"]="mine", projectId
         conditions.append("strpos(lower(concat_ws(' ',r.application_no,r.creator_name,u.nickname)),lower(:q))>0")
         params["q"]=keyword.strip()
     params.update(size=PAYMENT_PAGE_SIZE, offset=(pageNo-1)*PAYMENT_PAGE_SIZE)
-    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+    where = " WHERE " + " AND ".join(conditions)
     rows=db.execute(text("WITH filtered AS (SELECT "+COLUMNS+SOURCE+where+"""),
         page AS (SELECT * FROM filtered ORDER BY id DESC LIMIT :size OFFSET :offset)
         SELECT totals.total,page.* FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page ON true
         ORDER BY page.id DESC"""),params).mappings().all()
-    projects=db.execute(text("SELECT id,name FROM finance_project ORDER BY name,id")).mappings().all()
-    return {"code":0,"data":{"list":[{k:v for k,v in r.items() if k!="total"} for r in rows if r.id is not None],
-                            "total":rows[0].total,"projects":projects},"msg":""}
+    projects=db.execute(text("SELECT id,name FROM finance_project WHERE deleted_at IS NULL ORDER BY name,id")).mappings().all()
+    items = [dict(r) for r in rows if r.id is not None]
+    for item in items:
+        item.pop("total")
+        item["canDelete"] = can_delete_business_record(actor, info, item["applicantId"])
+    return {"code":0,"data":{"list":items,"total":rows[0].total,"projects":projects},"msg":""}
 
 
 @router.get("/{rid:int}")
@@ -65,7 +68,7 @@ def detail(rid:int,request:Request,db:Session=Depends(database)):
     employee_access(request, db, "finance:paid:query")
     row=db.execute(text("SELECT "+COLUMNS+""",r.country,r.urgent,r.cooperation_month AS "cooperationMonth",
         r.remark,r.payee_info,paid.paid_at AS "paidAt" """+SOURCE+
-        "LEFT JOIN finance_paid_payment paid ON paid.application_no=r.application_no WHERE r.id=:id"),
+        "LEFT JOIN finance_paid_payment paid ON paid.application_no=r.application_no WHERE r.id=:id AND r.deleted_at IS NULL"),
         {"id":rid}).mappings().one_or_none()
     if row is None:
         raise HTTPException(404,"申请不存在或无权查看")
@@ -81,7 +84,9 @@ def detail(rid:int,request:Request,db:Session=Depends(database)):
 @router.get("/{rid:int}/file/{purpose}")
 def download(rid:int,purpose:Literal["receipt","cooperation"],request:Request,db:Session=Depends(database)):
     employee_access(request, db, "finance:paid:query")
-    f=db.execute(text("SELECT filename,media_type,content FROM finance_request_file WHERE request_id=:id AND purpose=:purpose"),{"id":rid,"purpose":purpose}).one_or_none()
+    f=db.execute(text("""SELECT f.filename,f.media_type,f.content FROM finance_request_file f
+                       JOIN finance_request r ON r.id=f.request_id
+                       WHERE r.id=:id AND r.deleted_at IS NULL AND f.purpose=:purpose"""),{"id":rid,"purpose":purpose}).one_or_none()
     if not f:
         raise HTTPException(404,"附件不存在")
     return {"code":0,"data":{"name":f.filename,"type":f.media_type,"content":base64.b64encode(f.content).decode()},"msg":""}
@@ -96,7 +101,7 @@ def store_file(db,rid,purpose,file: FileData | None):
 
 
 def payment_values(db,data:PaymentFields):
-    if not db.scalar(text("SELECT id FROM finance_project WHERE id=:id FOR KEY SHARE"),{"id":data.projectId}):
+    if not db.scalar(text("SELECT id FROM finance_project WHERE id=:id AND deleted_at IS NULL FOR KEY SHARE"),{"id":data.projectId}):
         raise HTTPException(422,"项目不存在")
     return data.model_dump(exclude={"attachment","requestId"})
 
@@ -114,6 +119,8 @@ def previous_result(db,actor,key,fingerprint,rid=None):
                         {"actor":actor,"key":key}).one_or_none()
     if existing and (existing.digest!=fingerprint or (rid is not None and rid!=existing.request_id)):
         raise HTTPException(409,"同一次操作的内容已改变")
+    if existing and db.scalar(text("SELECT deleted_at FROM finance_request WHERE id=:id"), {"id":existing.request_id}):
+        raise HTTPException(409, "该付款单已删除，请刷新列表")
     return existing.request_id if existing else None
 
 
@@ -152,7 +159,7 @@ def transition(rid:int,data:Action,request:Request,db:Session=Depends(database))
     fingerprint=digest(data)
     if previous_result(db,actor.id,data.requestId,fingerprint,rid):
         return {"code":0,"data":rid,"msg":""}
-    row=db.execute(text("SELECT applicant_id,state,version FROM finance_request WHERE id=:id FOR UPDATE"),{"id":rid}).one_or_none()
+    row=db.execute(text("SELECT applicant_id,state,version FROM finance_request WHERE id=:id AND deleted_at IS NULL FOR UPDATE"),{"id":rid}).one_or_none()
     if row is None:
         raise HTTPException(404,"申请不存在或无权处理")
     if not reviewing and row.applicant_id != actor.id:
@@ -178,3 +185,21 @@ def transition(rid:int,data:Action,request:Request,db:Session=Depends(database))
     record(db,rid,actor.id,data.action,data.requestId,fingerprint,data.reason.strip() if data.action=="return" else "")
     db.commit()
     return {"code":0,"data":rid,"msg":""}
+
+
+@router.delete("/{rid:int}", dependencies=[Depends(same_origin)])
+def delete_payment(rid: int, version: Annotated[int, Query(gt=0)], request: Request, db: Session = Depends(database)):
+    actor, info = authorized_employee(request, db, "finance:paid:query")
+    row = db.execute(text("""SELECT applicant_id,version FROM finance_request
+                             WHERE id=:id AND deleted_at IS NULL FOR UPDATE"""), {"id": rid}).one_or_none()
+    if row is None:
+        raise HTTPException(404, "付款单不存在或已删除")
+    if not can_delete_business_record(actor, info, row.applicant_id):
+        raise HTTPException(403, "只能删除本人申请的付款单")
+    if version != row.version:
+        raise HTTPException(409, "付款单状态已变更，请刷新列表后重新确认")
+    db.execute(text("""UPDATE finance_request SET deleted_at=now(), deleted_by=:actor, version=version+1
+                       WHERE id=:id"""), {"id": rid, "actor": actor.id})
+    record(db, rid, actor.id, "delete")
+    db.commit()
+    return {"code": 0, "data": True, "msg": ""}

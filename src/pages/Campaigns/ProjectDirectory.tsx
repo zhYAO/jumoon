@@ -3,6 +3,7 @@ import { PlusOutlined } from '@ant-design/icons';
 import { Alert, Button, ConfigProvider, Form, Input, Modal, Spin, Table, message } from 'antd';
 import { useRef, useState } from 'react';
 import { projectService, type Project } from '@/domains/projects/service';
+import { DeleteConfirmation } from '@/shared/components/DeleteConfirmation';
 import { ListPagination } from '@/shared/components/ListPagination';
 import { PageLayout } from '@/shared/components/PageLayout';
 import { Permission } from '@/shared/components/Permission';
@@ -47,10 +48,16 @@ function CreateProject({ close, saved }: { close: () => void; saved: () => void 
 export default function ProjectDirectory() {
   const [draft,setDraft] = useState('');
   const [query,setQuery] = useState({ name: '', pageNo: 1, pageSize: DEFAULT_PAGE_SIZE });
+  const [deleting, setDeleting] = useState<Project>();
   const [creating,setCreating] = useState(false);
   const { result,retry } = useReadQuery(projectService.page,query);
   const page = 'data' in result ? result.data : undefined;
   function search(name: string) { setQuery({ ...query,name: name.trim(),pageNo: 1 }); }
+  function deleted() {
+    setDeleting(undefined);
+    if (page?.list.length === 1 && query.pageNo > 1) setQuery({ ...query, pageNo: query.pageNo - 1 });
+    else retry();
+  }
   return <ConfigProvider button={listButtonConfig} theme={listPageTheme}>
     <PageLayout className="jumoon-directory" title="项目管理" actions={
       <Permission accessKey="canProjectCreate">
@@ -65,11 +72,18 @@ export default function ProjectDirectory() {
         {result.loading && <div className="jumoon-directory-loading"><Spin /></div>}
         {'error' in result && <Alert type="error" message="项目加载失败" description={result.error} action={<Button onClick={retry}>重试</Button>} />}
         {page && <><div className="jumoon-table-scroll"><Table<Project> rowKey="id" dataSource={page.list} pagination={false}
-          locale={{ emptyText:'暂无符合条件的项目' }} columns={[{ title:'项目名称',dataIndex:'name', width:'69%' }, { title:'项目编号', dataIndex:'code' }]} /></div>
+          locale={{ emptyText:'暂无符合条件的项目' }} columns={[{ title:'项目名称',dataIndex:'name', width:'60%' }, { title:'项目编号', dataIndex:'code' },
+            { title:'操作', width:100, align:'right', render: (_, row) => row.canDelete
+              ? <Button danger type="link" onClick={() => setDeleting(row)}>删除</Button> : '—' }]} /></div>
           <ListPagination current={query.pageNo} total={page.total} pageSize={query.pageSize}
             onChange={pageNo => setQuery({ ...query,pageNo })} /></>}
       </section>
     </PageLayout>
+    {deleting && <DeleteConfirmation subject="项目" remove={() => projectService.remove(deleting.id)}
+      onCancel={() => setDeleting(undefined)} onDeleted={deleted}>
+      <p><strong>{deleting.name} · {deleting.code}</strong></p>
+      <p>删除后项目将从列表和付款选项中移除，操作日志保留。仍有关联付款单的项目无法删除。</p>
+    </DeleteConfirmation>}
     {creating && <CreateProject close={() => setCreating(false)} saved={() => {
       setCreating(false); setDraft(''); search(''); message.success('项目创建成功');
     }} />}

@@ -47,7 +47,7 @@ export function useFinanceQuery<T extends Catalog>(read: (params: PaidQuery) => 
   return {
     data: current?.data,
     filterData: current?.data ?? (current?.error ? current.lastData : undefined),
-    params, change, loading: !current, errorFeedback,
+    params, change, refresh: () => setAttempt(v => v + 1), loading: !current, errorFeedback,
     feedback: errorFeedback ?? <Spin aria-label="正在加载" />,
   };
 }

@@ -21,18 +21,18 @@ export DATABASE_URL="postgresql+psycopg://postgres@127.0.0.1:$port/empty_test"
   cd backend
   uv sync --locked
   source .venv/bin/activate
-  test "$(alembic heads)" = "0017_employee_deletion (head)"
+  test "$(alembic heads)" = "0018_business_deletion (head)"
   alembic upgrade head
   pytest -q
   docker exec "$db" createdb -U postgres upgrade_test
   export DATABASE_URL="postgresql+psycopg://postgres@127.0.0.1:$port/upgrade_test"
-  alembic upgrade 0016_payment_workbook_labels
+  alembic upgrade 0017_employee_deletion
   docker exec "$db" psql -X -U postgres -v ON_ERROR_STOP=1 upgrade_test \
     -c "INSERT INTO iam_role(code) VALUES ('upgrade_fixture')"
   alembic upgrade head
   rows=$(docker exec "$db" psql -XAt -U postgres upgrade_test \
     -c "SELECT count(*) FROM iam_role WHERE code='upgrade_fixture'")
   test "$rows" = 1
-  echo "PostgreSQL 18: empty DB and 0016 -> 0017 OK"
+  echo "PostgreSQL 18: empty DB and 0017 -> 0018 OK"
 )
 python3 scripts/uat/check_dev.py

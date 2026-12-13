@@ -15,6 +15,7 @@ type AmountGroup = { name: string; amount: string };
 type CurrencySummary = { currency: string; total: string; count: number; months: AmountGroup[]; methods: AmountGroup[] };
 export type Summary = Catalog & Omit<CurrencySummary, 'currency'> & { byCurrency: CurrencySummary[] };
 export type Payment = {
+  canDelete: boolean; version: number | null;
   id: number; requestId: number | null; hasReceipt: boolean; applicationNo: string; projectId: number; creatorName: string;
   applicant: string; method: string; currency: string; amount: string; paidAt: string;
 };
