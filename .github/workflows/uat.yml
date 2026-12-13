@@ -121,9 +121,22 @@ jobs:
           role-session-name: jumoon-${{ github.run_id }}
           role-session-expiration: 1800
           audience: sts.aliyuncs.com
-      - name: Invoke the fixed command once, poll and verify public endpoints
+      - name: Invoke the fixed command once and wait for ECS acceptance
         env:
           ALIBABA_CLOUD_IGNORE_PROFILE: 'TRUE'
           APP_DIGEST: ${{ needs.verify.outputs.digest }}
           PULL_GRANT: ${{ needs.verify.outputs.grant }}
         run: python3 scripts/uat/invoke.py --invoke
+
+  public:
+    name: Public HTTPS
+    needs: deploy
+    if: *publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify public UAT version, login and ZImage without cloud credentials
+        run: python3 scripts/uat/invoke.py --public

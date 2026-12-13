@@ -1,6 +1,8 @@
 # JUMOON 上海 UAT 发布与回退
 
-**日常只需把 `setup` 的 PR 合并到受保护的 `uat`。** 首次接入完成后，任意设备都可以通过 GitHub 合并。等待该次合并的 [Actions](https://github.com/zhYAO/jumoon/actions/workflows/uat.yml) 中 `UAT checks` 和 `Shanghai UAT` 均成功。后者跳过表示仅验证，没有部署。无需在开发电脑上运行 Docker、保存云端凭证或启动常驻进程。
+**日常只需把 `setup` 的 PR 合并到受保护的 `uat`。** 首次接入完成后，任意设备都可以通过 GitHub 合并。该次合并的 [Actions](https://github.com/zhYAO/jumoon/actions/workflows/uat.yml) 中 `UAT checks` 和 `Shanghai UAT` 均成功，即表示上海已验收。后者跳过表示仅验证，没有部署。无需在开发电脑上运行 Docker、保存云端凭证或启动常驻进程。
+
+`Public HTTPS` 单独从 GitHub 核对版本、登录页和共机状态，不使用云凭证。网络连接连续两次失败会显示告警和 `Unverified`，此时请从实际使用网络打开[登录页](https://uat.zimage.store/login)，核对[健康接口](https://uat.zimage.store/admin-api/healthz)的版本。证书错误、异常 HTTP 响应、版本不符、登录页异常或共机不健康仍会标红。仅重跑这项检查不会再次调用发布命令。
 
 | 事件 | [工作流](../.github/workflows/uat.yml) 的行为 |
 | --- | --- |
@@ -9,7 +11,7 @@
 | 推送至 `uat`，发布开关开启 | 按合并 SHA 构建[单个应用镜像](../Dockerfile.uat)，推到上海 ACR，按摘要拉回并测试。通过 OIDC 调用指定云助手命令，按同一摘要切换。最后从外部核对 HTTPS、提交和共机健康 |
 | 其他分支，包括 `main` | 本工作流不会推送镜像或部署。正式环境另行接入 |
 
-首版保持 `pnpm dev:all`、业务接口、数据库 0017 和现有附件格式。日常验收覆盖员工、权限、项目、付款、常用 Excel 与 **6 MiB** 附件。25 MiB 经过 Base64 编码会超过当前 28 MiB 入口限制，另行验证。切换期间有短暂中断，旧标签页可能需要刷新。
+首版保持 `pnpm dev:all`、业务接口、数据库 0017 和现有附件格式。日常验收覆盖员工、权限、项目、付款、常用 Excel 与 **6 MiB** 附件。UAT 镜像固定 [glibc 大块内存分配阈值](https://sourceware.org/glibc/manual/latest/html_node/Memory-Allocation-Tunables.html)为 128 KiB，隔离测试会连续新增、下载并校验 9 份 6 MiB 附件，每 3 份重测登录，核实服务没有重启。25 MiB 经过 Base64 编码会超过当前 28 MiB 入口限制，另行验证。切换期间有短暂中断，旧标签页可能需要刷新。
 
 登录高峰由 [Nginx 排队](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html)，首个请求直接处理，最多再排 4 个，间隔约 1.5 秒放行。登录、改密、付款写入、附件和 Excel 共用[一次一个重请求的限制](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html)。队列已满或放行时仍有重请求在执行，会收到 429 和中文提示，请稍后重试。
 

@@ -1,13 +1,16 @@
 """Release guard tests. No Docker socket, cloud credentials or network access needed."""
-from contextlib import ExitStack
-from io import BytesIO
+from contextlib import ExitStack, redirect_stdout
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
+import socket
+import ssl
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import call, patch
+from urllib.error import HTTPError, URLError
 
 import grant
 import invoke
@@ -27,6 +30,55 @@ ENV = {
     "UAT_BACKEND_REPO": "crpi-test.cn-shanghai.personal.cr.aliyuncs.com/test/jumoon-backend",
     "UAT_INSTANCE_ID": "i-example", "UAT_APP_COMMAND_ID": "c-example",
 }
+
+
+class PublicHTTPS(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.summary = Path(folder.name) / "summary"
+        self.env = {"GITHUB_SHA": SHA, "GITHUB_STEP_SUMMARY": str(self.summary)}
+        self.health = json.dumps({"ready": True, "revision": "0017_employee_deletion", "version": SHA}).encode()
+
+    @patch("invoke.call")
+    @patch("invoke.time.sleep")
+    @patch("invoke.urllib.request.urlopen")
+    def test_unreachable_runner_warns_per_url_without_cloud_access(self, fetch, sleep, cloud):
+        fetch.side_effect = [ConnectionResetError(), URLError(ConnectionResetError()),
+                             TimeoutError(), TimeoutError(), URLError(socket.gaierror()), socket.gaierror()]
+        with redirect_stdout(StringIO()) as output:
+            invoke.main(["--public"], self.env)
+        self.assertEqual(output.getvalue().count("::warning"), 3)
+        self.assertEqual(fetch.call_count, 6)
+        self.assertEqual(sleep.call_count, 3)
+        self.assertEqual(self.summary.read_text().count("Unverified"), 3)
+        cloud.assert_not_called()
+
+    @patch("invoke.time.sleep")
+    @patch("invoke.urllib.request.urlopen")
+    def test_bad_certificate_http_or_unknown_error_still_fails(self, fetch, sleep):
+        for error in (ssl.SSLCertVerificationError(), URLError(ssl.SSLCertVerificationError()),
+                      ssl.SSLError(), HTTPError("https://example.invalid", 403, "blocked", {}, None),
+                      URLError("unknown"), OSError("unknown")):
+            fetch.side_effect = error
+            with self.subTest(error=error), self.assertRaises(type(error)):
+                invoke.main(["--public"], self.env)
+        sleep.assert_not_called()
+
+    @patch("invoke.public_get")
+    def test_connection_warning_cannot_hide_wrong_version_page_or_unhealthy_neighbor(self, fetch):
+        for data, error in (([self.health.replace(SHA.encode(), b"c" * 40)], "version mismatch"),
+                            ([None, b"maintenance"], "invalid public login"),
+                            ([None, b"/umi.js", b'{"status":"error"}'], "ZImage not ready")):
+            fetch.side_effect = data
+            with self.subTest(error=error), self.assertRaisesRegex(RuntimeError, error):
+                invoke.main(["--public"], self.env)
+
+    @patch("invoke.public_get")
+    def test_only_verified_checks_record_success(self, fetch):
+        fetch.side_effect = [self.health, b"/umi.js", b'{"status":"ok"}']
+        invoke.main(["--public"], self.env)
+        self.assertEqual(self.summary.read_text().count("Verified"), 3)
 
 
 class Guards(unittest.TestCase):
