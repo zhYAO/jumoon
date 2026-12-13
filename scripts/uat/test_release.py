@@ -1,5 +1,6 @@
 """Release guard tests. No Docker socket, cloud credentials or network access needed."""
 from contextlib import ExitStack
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import call, patch
 
+import grant
 import invoke
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops" / "uat"))
@@ -18,6 +20,7 @@ DIGEST = "sha256:" + "b" * 64
 ENV = {
     "GITHUB_REPOSITORY": "zhYAO/jumoon", "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/uat",
     "RELEASE_ENABLED": "true", "GITHUB_REF_PROTECTED": "true", "GITHUB_SHA": SHA, "APP_DIGEST": DIGEST,
+    "PULL_GRANT": "x" * 120,
     "UAT_DOMAIN": "uat.zimage.store", "UAT_REGION": "cn-shanghai", "UAT_PLATFORM": "linux/amd64",
     "UAT_ROLE_ARN": "acs:ram::123:role/jumoon-uat-deploy",
     "UAT_OIDC_PROVIDER_ARN": "acs:ram::123:oidc-provider/github-actions-jumoon",
@@ -61,7 +64,7 @@ class Guards(unittest.TestCase):
         for key, value in (("--InstanceId.1", "i-example"), ("--RegionId", "cn-shanghai")):
             self.assertEqual(args[args.index(key) + 1], value)
         params = json.loads(args[args.index("--Parameters") + 1])
-        self.assertEqual(params, {"sha": SHA, "app_digest": DIGEST})
+        self.assertEqual(params, {"sha": SHA, "app_digest": DIGEST + "." + ENV["PULL_GRANT"]})
         self.assertRegex(args[args.index("--ClientToken") + 1], r"^[0-9a-f-]{36}$")
         raw = f"{SHA}\n{DIGEST}\n"
         self.assertEqual(release.request(raw), {"sha": SHA, "digest": DIGEST})
@@ -147,13 +150,91 @@ class Guards(unittest.TestCase):
             release.verify_image(candidate)
 
 
+class EphemeralPull(unittest.TestCase):
+    def test_delivery_is_data_only(self):
+        params = json.loads(invoke.invocation(ENV)[-1])
+        wire = params["sha"] + "\n" + params["app_digest"] + "\n"
+        version, sealed = release.parse_delivery(wire)
+        self.assertEqual(version, {"sha": SHA, "digest": DIGEST})
+        self.assertEqual(sealed, ENV["PULL_GRANT"])
+        for invalid in (wire + "\n", wire + "extra", wire.replace(".", "\n"), wire.replace(".", ".;/"),
+                        wire.replace(ENV["PULL_GRANT"], "a" * 7100), SHA + "\n" + DIGEST):
+            with self.assertRaises(RuntimeError):
+                release.parse_delivery(invalid)
+        with self.assertRaises(RuntimeError):
+            invoke.invocation({**ENV, "PULL_GRANT": "invalid"})
+
+    @patch("grant.build_opener")
+    def test_registry_never_sends_a_password_to_other_services_or_scopes(self, build):
+        for challenge in ('Bearer realm="https://other.invalid/auth",service="registry.aliyuncs.com:cn-shanghai:1",scope="repository:test/jumoon-backend:pull"',
+                          f'Bearer realm="{grant.REALM}",service="registry.aliyuncs.com:cn-shanghai:1",scope="repository:test/jumoon-backend:push"'):
+            client = build.return_value
+            client.open.reset_mock()
+            client.open.side_effect = grant.HTTPError("unused", 401, "", {"WWW-Authenticate": challenge}, BytesIO())
+            with self.assertRaisesRegex(RuntimeError, "unexpected ACR"):
+                grant.pull_token(ENV["UAT_BACKEND_REPO"], DIGEST, "test", "fake")
+            client.open.assert_called_once()
+            self.assertFalse(client.open.call_args.args[0].has_header("Authorization"))
+
+    @patch("grant.build_opener")
+    def test_scope_only_pull_and_head_match(self, build):
+        from unittest.mock import MagicMock
+        challenge = f'Bearer realm="{grant.REALM}",service="registry.aliyuncs.com:cn-shanghai:1",scope="repository:test/jumoon-backend:pull"'
+        for methods in (["pull"], ["pull", "push"]):
+            claims = {"exp": grant.time.time()+300, "access": [
+                {"type": "repository", "name": "test/jumoon-backend", "actions": methods}]}
+            token = "header." + grant.base64.urlsafe_b64encode(json.dumps(claims).encode()).decode() + ".signature"
+            response = MagicMock()
+            response.__enter__.return_value.headers = {"Docker-Content-Digest": DIGEST}
+            client = build.return_value
+            client.open.reset_mock()
+            client.open.side_effect = [
+                grant.HTTPError("unused", 401, "", {"WWW-Authenticate": challenge}, BytesIO()),
+                BytesIO(json.dumps({"token":token}).encode()), response]
+            if "push" in methods:
+                with self.assertRaisesRegex(RuntimeError, "pull access"):
+                    grant.pull_token(ENV["UAT_BACKEND_REPO"], DIGEST, "test", "fake")
+                self.assertEqual(client.open.call_count, 2)
+            else:
+                self.assertEqual(grant.pull_token(ENV["UAT_BACKEND_REPO"], DIGEST, "test", "fake"), token)
+                self.assertIn("scope=repository%3Atest%2Fjumoon-backend%3Apull", client.open.call_args_list[1].args[0].full_url)
+
+    @patch("release.command")
+    def test_seal_open_and_expire_without_persisting_credentials(self, command):
+        import subprocess
+        import ssl
+        with TemporaryDirectory() as folder, patch("release.ROOT", Path(folder)):
+            cert = Path(folder) / "pull.crt"
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                            "-keyout", str(Path(folder) / "pull.key"), "-out", str(cert),
+                            "-subj", "/CN=UAT-test"], check=True, capture_output=True)
+            target = ENV["UAT_BACKEND_REPO"] + "@" + DIGEST
+            grant_text = grant.seal(ssl.PEM_cert_to_DER_cert(cert.read_text()), SHA, target, "short-lived-test")
+            command.return_value = '{"status":"OK"}'
+            release.pull(target, SHA, grant_text)
+            self.assertNotIn("short-lived-test", str(command.call_args))
+            self.assertIn("/var/run/docker.sock", command.call_args.args)
+            for destination, commit in ((target+"other", SHA), (target, "d"*40)):
+                with self.assertRaisesRegex(RuntimeError, "wrong or expired"):
+                    release.pull(destination, commit, grant_text)
+            with patch("release.time.time", return_value=grant.time.time() + 930):
+                with self.assertRaisesRegex(RuntimeError, "wrong or expired"):
+                    release.pull(target, SHA, grant_text)
+            with self.assertRaisesRegex(RuntimeError, "could not open"):
+                release.pull(target, SHA, "A" + grant_text[1:])
+            command.assert_called_once()
+            command.return_value = '{"status":"Downloading"}\n{"error":"test"}'
+            with self.assertRaisesRegex(RuntimeError, "Docker rejected"):
+                release.pull(target, SHA, grant_text)
+
+
 class Upgrade(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
         stack.enter_context(patch("release.print"))
         stack.enter_context(patch.dict(os.environ))
-        for name in ("dc", "capacity", "command", "verify_image", "verify_config", "accept", "switch", "save",
+        for name in ("dc", "pull", "capacity", "command", "verify_image", "verify_config", "accept", "switch", "save",
                      "revision"):
             setattr(self, name, stack.enter_context(patch.object(release, name)))
         stack.enter_context(patch("release.shutil.disk_usage")).return_value.free = 4 * 1024**3
@@ -209,6 +290,7 @@ class Upgrade(unittest.TestCase):
     def test_duplicate_request_rechecks_health_without_replacing_the_app(self):
         release.deploy(self.candidate, {"current": self.candidate}, self.repo)
         self.accept.assert_called_once()
+        self.pull.assert_not_called()
         self.command.assert_not_called()
         self.switch.assert_not_called()
         self.save.assert_not_called()
