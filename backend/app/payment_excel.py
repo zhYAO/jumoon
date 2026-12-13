@@ -9,7 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import database
-from app.finance import PAID_KEYWORD_MATCH, PAID_KEYWORD_MAX_LENGTH, PROJECT, SCOPE
+from app.finance import PAID_KEYWORD_MATCH, PAID_KEYWORD_MAX_LENGTH, PAID_ON_RANGE, PROJECT, SCOPE
 from app.iam.permissions import authorized_employee, employee_access, has_permission
 from app.payment_forms import PaymentFields
 from app.payment_requests import REVIEW, SOURCE, new_request, record, settle
@@ -65,8 +65,8 @@ def export(request:Request,view:Literal["mine","queue","all","paid"],projectId:P
     if method:
         conditions.append("r.method = ANY(string_to_array(:method, ','))")
         params["method"] = method
-    if paidOn:
-        conditions.append("(paid.paid_at AT TIME ZONE 'Asia/Shanghai')::date=:day")
+    if paidOn is not None:
+        conditions.append(PAID_ON_RANGE)
         params["day"]=paidOn
     keyword=keyword.strip()
     if keyword:

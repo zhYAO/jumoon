@@ -19,6 +19,10 @@ PAID_KEYWORD_MAX_LENGTH = 128
 PAID_KEYWORD_MATCH = """(strpos(lower(paid.application_no),lower(:keyword))>0
     OR strpos(lower(paid.creator_name),lower(:keyword))>0)"""
 
+# Use the ledger's timezone database for both midnights. A local day need not last 24 hours.
+PAID_ON_RANGE = """paid.paid_at >= (CAST(:day AS date)::timestamp AT TIME ZONE 'Asia/Shanghai')
+    AND paid.paid_at < ((CAST(:day AS date) + 1)::timestamp AT TIME ZONE 'Asia/Shanghai')"""
+
 # The dashboard and workbook still apply the employee scope. Payment management
 # grants read access across the ledger, independently of review or export rights.
 # Keep the immutable settlement for audit but exclude deleted requests from every read.
@@ -99,7 +103,7 @@ def paid_page(request: Request, projectId: PROJECT = None, currency: CURRENCY = 
     rows = db.execute(text(ALL_PAID + """, filtered AS (
         SELECT * """ + SELECTION + """
           AND (:method='' OR method=:method)
-          AND (cast(:day AS date) IS NULL OR (paid_at AT TIME ZONE 'Asia/Shanghai')::date=:day)
+          AND """ + (PAID_ON_RANGE if paidOn is not None else "TRUE") + """
           AND (:keyword='' OR """ + PAID_KEYWORD_MATCH + """)
     ), page AS (SELECT * FROM filtered ORDER BY paid_at DESC,id DESC LIMIT :size OFFSET :offset)
     SELECT totals.total,p.id,p.application_no AS "applicationNo",p.creator_name AS "creatorName",
