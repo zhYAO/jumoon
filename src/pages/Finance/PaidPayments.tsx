@@ -6,6 +6,7 @@ import { BeijingDatePicker } from '@/shared/components/BeijingDatePicker';
 import { formatBeijingTime } from '@/shared/utils/beijingTime';
 import { financeQueries, paidKeywordMaxLength, type Payment } from '@/domains/finance/queries';
 import { ProjectFilters, useFinanceQuery } from './FinanceQuery';
+import PaymentAttachment from './PaymentAttachment';
 import PaymentResults from './PaymentResults';
 import PaymentSearch from './PaymentSearch';
 import styles from './index.less';
@@ -41,10 +42,7 @@ export default function PaidPayments({ open }: { open: (id: number) => void }) {
         { title: '付款方式', dataIndex: 'method' }, { title: '付款金额', align: 'right', render: (_, row) => `${row.currency} ${row.amount}` },
         { title: '完成时间', render: (_, row) => formatBeijingTime(row.paidAt) },
         { title: '付款凭证', render: (_, row) => row.hasReceipt && row.requestId
-          ? <Button type="link" size="small" onClick={async () => {
-              const { downloadPaymentFile } = await import('@/domains/finance/requests');
-              await downloadPaymentFile(row.requestId!, 'receipt');
-            }}>查看凭证</Button> : '未上传' },
+          ? <PaymentAttachment id={row.requestId} purpose="receipt" size="small">查看凭证</PaymentAttachment> : '未上传' },
         { title: '操作', align: 'right', render: (_, row) => row.requestId && <Button type="link" size="small" onClick={() => open(row.requestId!)}>查看</Button> },
       ]}
     />

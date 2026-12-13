@@ -1,5 +1,5 @@
 """Enabled employee role scopes, shared by queries and protected mutations."""
-# Keep the payment-specific role scope identical in queries and the role directory.
+# Dashboard, export and delegated withdrawal retain role scopes independently of list access.
 PAYMENT_SCOPE = "CASE WHEN r.code='super_admin' THEN 1 WHEN r.code='operator' THEN 5 ELSE r.data_scope END"
 
 

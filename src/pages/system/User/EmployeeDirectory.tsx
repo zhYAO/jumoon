@@ -283,11 +283,7 @@ export default function EmployeeDirectory() {
         onSubmit={async (values) => {
           if (!(await run(() => userService.create(values), label('system.user.created')))) return;
           setCreating(false);
-          // Show the saved account even if the previous filters excluded it.
-          const email = values.email.trim().toLowerCase();
-          form.resetFields();
-          form.setFieldsValue({ email });
-          search({ email });
+          setQuery(current => ({ ...current }));
         }}
       />
     </ConfigProvider>

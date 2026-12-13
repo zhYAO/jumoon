@@ -9,13 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.db import database
 from app.iam.auth import same_origin
-from app.iam.scope import visible_employees
 from app.iam.permissions import employee_access
 
 router = APIRouter(prefix="/admin-api/project")
-VISIBLE_PROJECTS = visible_employees(include_self=True) + """, projects AS (
-    SELECT p.* FROM finance_project p JOIN visible_employee u ON u.id=p.owner_id
-)"""
 
 
 def project(row):
@@ -26,13 +22,13 @@ def project(row):
 @router.get("/page")
 def page(request: Request, db: Session = Depends(database), name: Annotated[str, Query(max_length=160)] = "",
          pageNo: Annotated[int, Query(ge=1, le=10000000)] = 1, pageSize: Annotated[int, Query(ge=1, le=100)] = 20):
-    actor = employee_access(request, db, "project:query")
-    rows = db.execute(text(VISIBLE_PROJECTS + """, filtered AS (
-        SELECT id,name,extract(year FROM created_at AT TIME ZONE 'Asia/Shanghai')::int AS year FROM projects
+    employee_access(request, db, "project:query")
+    rows = db.execute(text("""WITH filtered AS (
+        SELECT id,name,extract(year FROM created_at AT TIME ZONE 'Asia/Shanghai')::int AS year FROM finance_project
         WHERE strpos(lower(name),lower(:name))>0
     ), page AS (SELECT * FROM filtered ORDER BY id DESC LIMIT :size OFFSET :offset)
     SELECT totals.total,p.* FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page p ON true
-    ORDER BY p.id DESC"""), {"uid":actor.id,"name":name.strip(),"size":pageSize,"offset":(pageNo-1)*pageSize}).all()
+    ORDER BY p.id DESC"""), {"name":name.strip(),"size":pageSize,"offset":(pageNo-1)*pageSize}).all()
     return {"code":0,"data":{"list":[project(r) for r in rows if r.id is not None],"total":rows[0].total},"msg":""}
 
 

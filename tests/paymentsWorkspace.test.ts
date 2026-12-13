@@ -48,3 +48,11 @@ describe('付款管理页签', () => {
     expect(html).not.toMatch(/暂无(已付款记录|符合条件的付款申请)/);
   });
 });
+
+it('运营能切换到全部记录，默认仍为我的申请和所有项目', () => {
+  const html = renderPayments('', true, false);
+  expect(html).toMatch(/aria-selected="true"[^>]*>我的申请<\/div>/);
+  expect(html).toContain('所有项目');
+  expect(html).not.toContain('待处理');
+  expect(renderPayments('?view=all', true, false)).toMatch(/aria-selected="true"[^>]*>全部记录<\/div>/);
+});

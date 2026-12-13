@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from app.db import database
 from .permissions import ROLE_QUERY, granted_items, permission_info
-from .scope import PAYMENT_SCOPE
 from .sessions import authenticate
 
 router = APIRouter(prefix="/admin-api/system/role")
@@ -48,12 +47,12 @@ def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=
 
 @router.get("/get", dependencies=[Depends(directory_reader)])
 def detail(id: Annotated[int, Query(gt=0)], db: Session = Depends(database)):
-    row = db.execute(text(f"SELECT {COLUMNS},{PAYMENT_SCOPE} AS payment_scope FROM iam_role r WHERE id=:id"), {"id": id}).one_or_none()
+    row = db.execute(text(f"SELECT {COLUMNS} FROM iam_role r WHERE id=:id"), {"id": id}).one_or_none()
     if row is None:
         raise HTTPException(404, "角色不存在")
     items = granted_items(db, [row]) if row.enabled else []
     grants = [{"name": m.name, "permission": m.permission} for m in items if m.granted and m.permission]
-    payment_scope = row.payment_scope if any(g["permission"] == "finance:paid:query" for g in grants) else None
+    payment_scope = 1 if any(g["permission"] == "finance:paid:query" for g in grants) else None
     departments = []
     if row.data_scope == 2 and row.code != "super_admin":
         departments = db.scalars(text("""SELECT d.name FROM iam_role_dept rd JOIN iam_dept d ON d.id=rd.dept_id

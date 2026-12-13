@@ -45,6 +45,7 @@ export default function PaymentExcelDialog({ mode,filters,project,close,saved }:
         <Button type="primary" disabled={!file || busy} onClick={() => run('正在上传并校验…', async () => { if(file) setRows(await paymentExcel.preview(file)); })}>预览并校验</Button>}</Space>}>
     {activity && <div role="status"><Space><Spin size="small" />{activity}</Space></div>}
     {error && <Alert type="error" showIcon message={error} />}
+    {exporting && <p>仅导出当前筛选条件下有导出权限的记录，数量可能少于列表。</p>}
     {exporting ? <Descriptions title="当前导出范围" items={[
       { key:'project',label:'项目',children:project || '全部项目' },
       { key:'currency',label:'币种',children:filters.currency && filters.currency !== 'all' ? filters.currency : '所有币种' },

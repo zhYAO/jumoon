@@ -40,7 +40,7 @@ function EventDetail({ row, onClose }: { row: SysOperateLog; onClose: () => void
     {result.loading && <Spin />}
     {'error' in result && <Alert type="error" message={result.error} action={<Button onClick={retry}>重试</Button>} />}
     {detail && <dl className={styles.detail}>
-      {Object.entries({ 操作人: detail.userEmail, IP: detail.userIp ?? '未记录', 模块: detail.module,
+      {Object.entries({ 操作人: detail.userEmail, 模块: detail.module,
         ...(row.moduleCode === 'payment' ? { 付款申请编号: detail.target } : { 操作对象: detail.target }),
         ...(detail.projectName ? { 当前关联项目: detail.projectName } : {}),
         操作结果: resultLabel(detail.resultCode), 时间: formatBeijingTime(detail.createdAt),
@@ -74,7 +74,7 @@ export default function SystemOperateLogPage() {
           <BeijingDatePicker.RangePicker /></Form.Item>}
         <Form.Item name="userEmail"><Input allowClear aria-label="操作人" placeholder="操作人" /></Form.Item>
         <Form.Item name="module"><Select allowClear aria-label="模块" placeholder="模块" options={[
-          { value: 'system', label: '用户管理' }, { value: 'payment', label: '付款管理' }]} /></Form.Item>
+          { value: 'system', label: '用户管理' }, { value: 'project', label: '项目管理' }, { value: 'payment', label: '付款管理' }]} /></Form.Item>
         <Form.Item name="success"><Select allowClear aria-label="操作结果" placeholder="操作结果" options={[
           { value: true, label: '成功' }, { value: false, label: '失败' }]} /></Form.Item>
         <div className="jumoon-directory-filter-actions"><Button type="primary" htmlType="submit">查询</Button>
@@ -91,8 +91,8 @@ export default function SystemOperateLogPage() {
             { title: '时间', dataIndex: 'createdAt', width: '15%', render: value => formatBeijingTime(value) },
             { title: '操作人', dataIndex: 'userEmail', width: '26%', ellipsis: { showTitle: false },
               render: (email: string, row) => <IdentityCell nickname={row.userNickname} email={email} /> },
-            { title: 'IP', dataIndex: 'userIp', render: value => value ?? '未记录' }, { title: '操作', dataIndex: 'actionName', width: 120, ellipsis: true },
-            { title: '模块', dataIndex: 'module' }, { title: '操作对象', dataIndex: 'target', width: '14%', ellipsis: true },
+            { title: '操作', dataIndex: 'actionName', width: 120, ellipsis: true },
+            { title: '模块', dataIndex: 'module' }, { title: '操作对象', dataIndex: 'target', width: '22%', ellipsis: true },
             { title: '结果', dataIndex: 'resultCode', render: code => <Tag bordered={false} color={code === 0 ? 'success' : 'error'}>{resultLabel(code)}</Tag> },
             { title: '详情', width: 94, render: (_, row) => <Button type="link" onClick={() => setSelected(row)}>查看</Button> },
           ]} /></div>

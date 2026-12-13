@@ -1,4 +1,4 @@
-"""Read employee audit and payment history in one operation log."""
+"""Read employee, project and payment history in one operation log."""
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
@@ -14,18 +14,25 @@ router = APIRouter(prefix="/admin-api/system/operate-log")
 ACTIONS = {"system:user:create": "新建用户", "system:user:delete": "删除用户", "system:user:update": "编辑用户",
            "system:user:assign-role": "调整员工角色", "system:user:update-password": "重置密码",
            "system:user:update-status": "调整员工状态"}
-MODULE_NAMES = {"user": "用户管理", "payment": "付款管理"}
+MODULE_NAMES = {"user": "用户管理", "project": "项目管理", "payment": "付款管理"}
 USER_SOURCE = """FROM iam_operation_log l LEFT JOIN iam_user a ON a.id=l.actor_id
                  LEFT JOIN iam_user t ON t.id=l.target_id"""
-USER_COLUMNS = """'user' AS module_code,l.id,l.created_at,l.action,l.result_code,l.user_ip,
+USER_COLUMNS = """'user' AS module_code,l.id,l.created_at,l.action,l.result_code,
                   coalesce(l.actor_email,a.email,'员工 #' || l.actor_id) AS actor,
                   coalesce(l.actor_nickname,a.nickname) AS nickname,l.actor_nickname IS NULL AS legacy_nickname,
                   coalesce(l.target_email,t.email,'员工 #' || l.target_id) AS target"""
 PAYMENT_SOURCE = """FROM finance_request_event e JOIN finance_request r ON r.id=e.request_id
                     JOIN iam_user a ON a.id=e.actor_id"""
-PAYMENT_COLUMNS = """'payment' AS module_code,e.id,e.created_at,e.action,0 AS result_code,NULL::text AS user_ip,
+PAYMENT_COLUMNS = """'payment' AS module_code,e.id,e.created_at,e.action,0 AS result_code,
                      a.email AS actor,a.nickname AS nickname,true AS legacy_nickname,r.application_no AS target"""
-MODULE_QUERIES = {"user": f"SELECT {USER_COLUMNS} {USER_SOURCE}",
+# Creation requests persist the creator, time and idempotency key on the project.
+# Legacy imports without a creation request cannot be attributed to a staff action.
+PROJECT_QUERY = """SELECT 'project' AS module_code,p.id,p.created_at,'新建项目' AS action,0 AS result_code,
+                          a.email AS actor,a.nickname AS nickname,true AS legacy_nickname,p.name AS target
+                   FROM finance_project p JOIN iam_user a ON a.id=p.owner_id
+                   WHERE p.creation_key IS NOT NULL AND p.created_at IS NOT NULL"""
+MODULE_QUERIES = {"project": PROJECT_QUERY,
+                  "user": f"SELECT {USER_COLUMNS} {USER_SOURCE}",
                   "payment": f"SELECT {PAYMENT_COLUMNS} {PAYMENT_SOURCE}"}
 
 
@@ -39,7 +46,7 @@ def event(row):
     action_name = ACTIONS.get(row.action, row.action) if row.module_code == "user" else row.action
     return {"id": row.id, "userEmail": row.actor, "userNickname": row.nickname,
             "nicknameFromProfile": row.legacy_nickname and row.nickname is not None, "target": row.target,
-            "moduleCode": row.module_code, "module": MODULE_NAMES[row.module_code], "actionName": action_name, "userIp": row.user_ip,
+            "moduleCode": row.module_code, "module": MODULE_NAMES[row.module_code], "actionName": action_name,
             "resultCode": row.result_code, "createdAt": row.created_at}
 
 
@@ -51,7 +58,8 @@ def instant(value: datetime) -> datetime:
 @router.get("/page", dependencies=[Depends(audit_reader)])
 def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=2147483647)] = 1,
          pageSize: Annotated[int, Query(ge=1, le=100)] = 20, userEmail: Annotated[str, Query(max_length=320)] = "",
-         module: str = "", includePayment: bool = False, actionName: str = "", success: bool | None = None,
+         module: str = "", includePayment: bool = False, includeProject: bool = False,
+         actionName: str = "", success: bool | None = None,
          resultCode: int | None = None,
          beginTime: datetime | None = None, endTime: datetime | None = None):
     """Read one stable page and its total from a single PostgreSQL snapshot."""
@@ -63,8 +71,12 @@ def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=
     if module and module not in MODULE_QUERIES:
         return {"code": 0, "data": {"list": [], "total": 0}, "msg": ""}
     # Old clients open details with just the ID, which is only unique within a module.
-    source = (" UNION ALL ".join(MODULE_QUERIES.values()) if includePayment and not module
-              else MODULE_QUERIES[module or "user"])
+    sources = ["user"]
+    if includePayment:
+        sources.append("payment")
+    if includeProject:
+        sources.append("project")
+    source = MODULE_QUERIES[module] if module else " UNION ALL ".join(MODULE_QUERIES[key] for key in sources)
     predicates = ["created_at BETWEEN :begin AND :end"]
     params = {"begin": begin, "end": end, "size": pageSize, "offset": (pageNo-1)*pageSize}
     if userEmail.strip():
@@ -72,7 +84,7 @@ def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=
         params["email"] = userEmail.strip()
     if actionName:
         predicates.append("""((module_code='user' AND action=ANY(:user_actions))
-            OR (module_code='payment' AND strpos(action,:action_name)>0))""")
+            OR (module_code<>'user' AND strpos(action,:action_name)>0))""")
         params["user_actions"] = [code for code, label in ACTIONS.items() if actionName in label]
         params["action_name"] = actionName
     if success is not None:
@@ -98,6 +110,10 @@ def detail(id: Annotated[int, Query(gt=0)], module: str = "user", db: Session = 
                                   JOIN finance_project p ON p.id=r.project_id WHERE e.id=:id"""), {"id": id}).one_or_none()
         if row is not None:
             return {"code": 0, "data": {**event(row), "projectName": row.project_name, "changes": None}, "msg": ""}
+    elif module == "project":
+        row = db.execute(text(PROJECT_QUERY + " AND p.id=:id"), {"id": id}).one_or_none()
+        if row is not None:
+            return {"code": 0, "data": {**event(row), "changes": f"新建项目「{row.target}」。"}, "msg": ""}
     elif module in ("", "user", "system"):
         row = db.execute(text(f"SELECT {USER_COLUMNS},l.changes {USER_SOURCE} WHERE l.id=:id"), {"id": id}).one_or_none()
         if row is not None:
