@@ -1,7 +1,8 @@
 import { Button, Image, message } from 'antd';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { fileBlob, requests, saveFile, type PaymentFilePurpose } from '@/domains/finance/requests';
 import { isApiError } from '@/shared/api/client';
+import { capturePreviewEscape } from './previewEscape';
 
 type Props = { id: number; purpose: PaymentFilePurpose; children: ReactNode; size?: 'small' };
 
@@ -15,10 +16,14 @@ export default function PaymentAttachment({ id, purpose, children, size }: Props
     if (preview) return () => URL.revokeObjectURL(preview.url);
   }, [preview]);
 
-  function closePreview() {
+  const closePreview = useCallback(() => {
     setPreview(undefined);
     trigger.current?.focus({ preventScroll: true });
-  }
+  }, []);
+
+  useLayoutEffect(() => {
+    if (preview) return capturePreviewEscape(closePreview);
+  }, [preview, closePreview]);
 
   async function open() {
     if (pending.current) return;
