@@ -38,7 +38,7 @@ class PublicHTTPS(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.summary = Path(folder.name) / "summary"
         self.env = {"GITHUB_SHA": SHA, "GITHUB_STEP_SUMMARY": str(self.summary)}
-        self.health = json.dumps({"ready": True, "revision": "0018_business_deletion", "version": SHA}).encode()
+        self.health = json.dumps({"ready": True, "revision": "0021_import_creator_matches", "version": SHA}).encode()
 
     @patch("invoke.call")
     @patch("invoke.time.sleep")
@@ -302,7 +302,7 @@ class Upgrade(unittest.TestCase):
     def approve_upgrade(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        marker = Path(folder.name) / "approved-0018"
+        marker = Path(folder.name) / "approved-0021"
         marker.write_text(SHA)
         override = patch.object(release, "UPGRADE_APPROVAL", marker)
         override.start()
@@ -330,6 +330,22 @@ class Upgrade(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertEqual(self.save.call_args.args[0]["revision"], release.REVISION)
         self.assertEqual(self.save.call_args.args[1], self.previous)
+
+    def test_upgrade_from_creator_schema_also_requires_matching_revision(self):
+        marker = self.approve_upgrade()
+        self.previous["revision"] = "0019_project_creators"
+        self.revision.side_effect = ["0019_project_creators", "0019_project_creators", release.REVISION]
+        self.deploy()
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.save.call_args.args[0]["revision"], release.REVISION)
+
+    def test_upgrade_from_payment_match_schema_also_requires_matching_revision(self):
+        marker = self.approve_upgrade()
+        self.previous["revision"] = "0020_payment_import_matches"
+        self.revision.side_effect = ["0020_payment_import_matches", "0020_payment_import_matches", release.REVISION]
+        self.deploy()
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.save.call_args.args[0]["revision"], release.REVISION)
 
     def test_failed_upgrade_restores_only_compatible_image(self):
         marker = self.approve_upgrade()

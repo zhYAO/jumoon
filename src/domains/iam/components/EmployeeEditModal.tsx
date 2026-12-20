@@ -49,7 +49,6 @@ export function EmployeeEditModal({ user, onCancel, onSaved }: {
   }
 
   return <Modal open centered title="编辑用户" width={710} className="jumoon-dialog"
-    styles={{ mask: { backgroundColor: 'rgba(27, 33, 68, 0.36)' } }}
     okText="保存" cancelText="取消" okButtonProps={{ disabled: !canSave }}
     confirmLoading={loading} closable={!loading} maskClosable={!loading} keyboard={!loading}
     cancelButtonProps={{ disabled: loading }} onCancel={onCancel} onOk={save}>

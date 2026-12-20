@@ -8,9 +8,9 @@ body,
 }
 
 body {
-  color: #253047;
-  background: #f4f6f8;
-  font-family: 'Avenir Next', 'Segoe UI', 'PingFang SC', 'Helvetica Neue', sans-serif;
+  color: var(--jumoon-text);
+  background: var(--jumoon-canvas);
+  font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
 }
 
 .ant-pro-layout .ant-pro-sider-logo h1 {
@@ -18,20 +18,20 @@ body {
 }
 
 .ant-pro-layout .ant-layout-content {
-  background: #f4f6f8;
+  background: var(--jumoon-canvas);
 }
 
 .jumoon-card,
 .jumoon-directory-filters,
 .jumoon-directory-results {
-  border: 1px solid #dde2eb;
+  border: 1px solid var(--jumoon-line);
   border-radius: 8px;
-  background: white;
+  background: var(--jumoon-surface);
 }
 
 .jumoon-page-title {
   margin: 0;
-  color: #1b2144;
+  color: var(--jumoon-text);
   font-size: 20px;
   font-weight: 700;
   line-height: 28px;
@@ -55,7 +55,7 @@ body {
   height: var(--jumoon-staff-content-height);
   min-height: 500px;
   min-width: 0;
-  color: #253047;
+  color: var(--jumoon-text);
 
   > .jumoon-page-header > .ant-btn { min-width: 140px; }
 }
@@ -78,6 +78,7 @@ body {
   margin-left: auto;
   display: flex;
   gap: 10px;
+  .ant-btn { min-width: 76px; }
 }
 
 .jumoon-directory-results {
@@ -90,7 +91,7 @@ body {
   > h2 {
     margin: 0;
     padding: 16px 20px;
-    color: #1b2144;
+    color: var(--jumoon-text);
     font-size: 20px;
     font-weight: 700;
     line-height: 28px;
@@ -111,10 +112,24 @@ body {
   .ant-table {
     min-width: var(--jumoon-table-min-width, 700px);
 
+    .ant-table-cell {
+      white-space: nowrap;
+      word-break: normal;
+      overflow-wrap: normal;
+    }
+    .ant-table-placeholder td { white-space: normal; }
     .ant-table-thead { position: sticky; top: 0; z-index: 1; }
-    .ant-table-thead > tr > th { padding: 12px 16px; background: #f7f8fb; font-size: 13px; }
+    .ant-table-thead > tr > th { padding: 12px 16px; background: var(--jumoon-wash); font-size: 14px; font-weight: 500; }
     .ant-table-tbody > tr > td { padding: 8px 16px; height: 60px; }
   }
+}
+
+.jumoon-table-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  &:focus-visible { outline: 2px solid var(--jumoon-focus); outline-offset: 2px; }
 }
 
 .jumoon-list-pagination {
@@ -122,22 +137,50 @@ body {
   flex: none;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 20px;
-  color: #505a70;
-  border-top: 1px solid #dde2eb;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 20px;
+  color: var(--jumoon-muted);
+  border-top: 1px solid var(--jumoon-line);
+  container-type: inline-size;
+  .ant-pagination-item-active { background: var(--jumoon-pale); border-color: var(--jumoon-focus); }
+  .jumoon-pagination-controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px 16px;
+    margin-inline-start: auto;
+    max-width: 100%;
+  }
+  .jumoon-page-size { width: 128px; height: 36px; color: var(--jumoon-text); }
+  .ant-pagination { justify-content: flex-end; margin: 0; }
+}
+.jumoon-list-pagination-compact { padding: 10px 16px; font-size: 13px; }
+@container (max-width: 570px) {
+  .jumoon-pagination-controls .ant-pagination {
+    --jumoon-page-button: 30px;
+    .ant-pagination-item, .ant-pagination-prev, .ant-pagination-next,
+    .ant-pagination-jump-prev, .ant-pagination-jump-next {
+      min-width: var(--jumoon-page-button);
+      height: var(--jumoon-page-button);
+      line-height: calc(var(--jumoon-page-button) - 2px);
+      margin-inline-end: 2px;
+    }
+  }
 }
 
-.jumoon-status-enabled { color: #2e6c54; background: #e6f2eb; }
-.jumoon-status-disabled { color: #505a70; background: #f7f8fb; }
+.jumoon-status-enabled { color: var(--jumoon-success); background: var(--jumoon-success-bg); }
+.jumoon-status-disabled { color: var(--jumoon-muted); background: var(--jumoon-wash); }
 
 .jumoon-dialog {
   .ant-modal-content { padding: 24px 26px 16px; border-radius: 12px; }
-  .ant-modal-title { color: #1b2144; font-size: 26px; line-height: 34px; }
-  .ant-modal-close { width: 44px; height: 44px; right: 22px; top: 18px; background: #f7f8fb; }
+  .ant-modal-title { color: var(--jumoon-text); font-size: 20px; line-height: 28px; margin-inline-end: 30px; overflow-wrap: anywhere; }
+  .ant-modal-close { width: 44px; height: 44px; right: 12px; top: 14px; color: var(--jumoon-muted); }
   .ant-modal-footer {
     margin: 44px -26px 0;
     padding: 14px 26px 0;
-    border-top: 1px solid #dde2eb;
+    border-top: 1px solid var(--jumoon-line);
 
     button { min-width: 90px; height: 44px; border-radius: 7px; }
     .ant-btn-primary { min-width: 110px; }
@@ -146,7 +189,7 @@ body {
 
 .jumoon-dialog-hint {
   margin: 4px 0 18px;
-  color: #505a70;
+  color: var(--jumoon-muted);
   font-size: 14px;
   line-height: 22px;
 }
@@ -164,79 +207,130 @@ body {
 .jumoon-staff-layout {
   --jumoon-staff-content-top: 16px;
   --jumoon-staff-content-height: calc(100dvh - var(--jumoon-staff-content-top) - 40px);
-
-  .ant-pro-layout-content { padding-block-start: var(--jumoon-staff-content-top); }
-
-  .ant-pro-sider, div:has(+ .ant-pro-sider) {
-    transition-property: width, min-width, max-width, flex-basis !important;
-    transition-duration: 260ms !important;
-    transition-timing-function: ease-in-out !important;
-    @media (prefers-reduced-motion: reduce) { transition-duration: 0s !important; }
+  --jumoon-sider-time: 260ms;
+  --jumoon-sider-curve: cubic-bezier(.4, 0, .2, 1);
+  --jumoon-sider-label-time: 125ms;
+  --jumoon-sider-label-delay: 75ms;
+  --jumoon-submenu-time: 190ms;
+  @media (prefers-reduced-motion: reduce) {
+    --jumoon-sider-time: 0ms;
+    --jumoon-sider-label-time: 0ms;
+    --jumoon-sider-label-delay: 0ms;
+    --jumoon-submenu-time: 0ms;
   }
 
-  .ant-layout-sider-collapsed,
-  div:has(+ .ant-layout-sider-collapsed) {
-    flex: 0 0 72px !important;
-    width: 72px !important;
-    min-width: 72px !important;
-    max-width: 72px !important;
+  .ant-pro-layout-content {
+    padding: var(--jumoon-staff-content-top) 40px 40px;
+    @media (max-width: 1100px) { padding: var(--jumoon-staff-content-top) 20px; }
+    @media (max-width: 600px) { padding-inline: 12px; }
+  }
+
+  // 桌面侧栏保留在文档流内。解除 Sider 的内联宽度约束，只过渡实际占用的宽度。
+  .ant-layout > .ant-pro-sider {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    height: 100dvh;
+    flex: none !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    transition: width var(--jumoon-sider-time) var(--jumoon-sider-curve);
+    &.ant-layout-sider-collapsed { width: 72px !important; }
   }
 
   .ant-pro-sider {
-    background: #1b2144;
+    background: var(--jumoon-pale);
     border: 0;
     &, .ant-menu, .jumoon-account, .jumoon-menu-toggle {
       font-family: 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', sans-serif;
     }
     .ant-layout-sider-children { padding: 0; overflow-x: clip; }
-    .ant-pro-sider-logo h1, .jumoon-toggle-label, .jumoon-account-details {
+    // 内联菜单与悬浮菜单切换时，文字保留原宽度和读屏名称，只改变透明度。
+    .jumoon-brand h1, .jumoon-toggle-label, .jumoon-account-details,
+    .ant-menu-root :is(.ant-pro-base-menu-inline-item-text, .ant-pro-base-menu-vertical-item-text) {
       white-space: nowrap;
-      transition: opacity 180ms ease;
-      @media (prefers-reduced-motion: reduce) { transition: none; }
+      opacity: var(--jumoon-sider-label-opacity, 1);
+      transition: opacity var(--jumoon-sider-label-time) ease var(--jumoon-sider-label-delay);
     }
-    .jumoon-menu-toggle { position: relative; overflow: hidden; }
-    .jumoon-menu-toggle svg { flex-shrink: 0; }
-    .jumoon-toggle-label { max-width: 6em; overflow: hidden; transition-property: max-width, opacity; }
-    &.ant-layout-sider-collapsed .jumoon-menu-toggle { gap: 0; }
-    &.ant-layout-sider-collapsed .jumoon-toggle-label { max-width: 0; opacity: 0; }
+    &.ant-layout-sider-collapsed {
+      --jumoon-sider-label-opacity: 0;
+      --jumoon-sider-label-delay: 0ms;
+    }
     .ant-pro-sider-logo {
       flex: none;
+      // ProLayout 收起时会改成 column-reverse，统一按左侧固定起点排列图标和标题。
+      flex-direction: row;
+      align-items: center;
+      justify-content: flex-start;
       height: 92px;
       padding: 0 18px;
+      overflow: clip;
       border: 0;
-      a { display: flex; align-items: center; gap: 11px; margin: 0; padding: 0; }
-      img { width: 36px; height: 36px; object-fit: contain; transform: translateY(1px); }
-      a h1 { margin: 0; height: 25px; color: white; font-size: 21px; line-height: 25px; font-weight: 700; transform: translateY(-2.5px); }
+      .jumoon-brand { display: flex; flex: none; align-items: center; gap: 11px; }
+      img { flex: none; width: 36px; height: 36px; object-fit: contain; }
+      h1 { margin: 0; color: var(--jumoon-text); font-size: 21px; line-height: 25px; font-weight: 700; }
     }
     .ant-menu-root {
       padding: 10px 12px 0;
-      .ant-menu-sub { padding-inline: 0; background: transparent; }
+      width: 100%;
+      transition: none;
+      .ant-menu-submenu { margin: 0; padding: 0; }
+      .ant-menu-sub {
+        padding: 0;
+        margin: 0;
+        background: transparent;
+        &.ant-motion-collapse {
+          transition: height var(--jumoon-submenu-time) var(--jumoon-sider-curve),
+                      opacity var(--jumoon-sider-label-time) ease;
+        }
+      }
       .ant-menu-item, .ant-menu-submenu-title {
         display: flex;
         align-items: center;
+        justify-content: flex-start;
+        overflow: hidden;
         width: 100%;
         height: 44px;
-        margin: 0 0 1px;
-        padding-inline: 16px !important;
+        margin: 0 0 1px !important;
+        padding-inline: 15px !important;
+        transition: background-color 120ms ease, color 120ms ease;
         border-radius: 8px;
-        color: #dbd7ea;
+        color: var(--jumoon-text);
         font-size: 15px;
         line-height: 44px;
       }
-      .ant-menu-title-content { margin: 0; }
+      .ant-menu-title-content { display: flex; align-items: center; flex: none; margin: 0; overflow: visible; }
       .ant-menu-title-content, .ant-menu-title-content a { transition: none; }
-      .ant-pro-base-menu-inline-item-icon {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 18px;
-        height: 18px;
-        font-size: 18px;
-        .anticon { font-size: inherit; }
+      :is(.ant-pro-base-menu-inline-item-icon, .ant-pro-base-menu-vertical-item-icon) {
+        // ProLayout 和 Menu 可能在不同帧切换布局。让 SVG 始终独立于文字行高居中。
+        &, > .anticon {
+          display: flex;
+          flex: none;
+          align-items: center;
+          justify-content: center;
+          width: 1em;
+          height: 1em;
+          font-size: 18px;
+          transition: none;
+        }
+        svg { display: block; width: 100%; height: 100%; }
       }
-      .ant-pro-base-menu-inline-item-title { gap: 11px; }
-      .ant-pro-base-menu-inline-item-text { line-height: 18px; transform: translateY(-3px); }
-      .ant-pro-base-menu-inline-item-text-has-icon { margin-inline-start: 0; }
+      :is(.ant-pro-base-menu-inline-item-title, .ant-pro-base-menu-vertical-item-title) {
+        display: flex;
+        flex: none;
+        flex-direction: row;
+        align-items: center;
+        justify-content: flex-start;
+        height: 22px;
+        gap: 11px;
+      }
+      :is(.ant-pro-base-menu-inline-item-text, .ant-pro-base-menu-vertical-item-text) {
+        display: block !important;
+        flex: none;
+        margin-inline-start: 0;
+        max-width: none;
+        line-height: 22px;
+      }
       .ant-menu-submenu-arrow { display: none; }
       .ant-menu-sub .ant-menu-item {
         padding-inline-start: 48px !important;
@@ -246,19 +340,19 @@ body {
           inset: 8px auto auto 22px;
           height: 27px;
           width: 1px;
-          background: #3d4469;
+          background: var(--jumoon-field);
         }
       }
       .ant-menu-item:not(.ant-menu-item-selected):is(:hover, :focus-within, .ant-menu-item-active),
       .ant-menu-submenu-title:is(:hover, :focus-visible) {
-        color: #fff !important;
-        background: #272e50;
-        .ant-menu-title-content, .ant-menu-title-content a { color: #fff; }
+        color: var(--jumoon-primary) !important;
+        background: var(--jumoon-selected);
+        .ant-menu-title-content, .ant-menu-title-content a { color: var(--jumoon-primary); }
       }
       .ant-menu-title-content, .ant-menu-title-content a:is(:link, :visited, :hover, :focus-visible) { color: inherit; }
       .ant-menu-item-selected {
-        color: white;
-        background: #2d345b;
+        color: var(--jumoon-primary);
+        background: var(--jumoon-selected);
         font-weight: 700;
       }
       .ant-menu-item-selected::after {
@@ -268,40 +362,52 @@ body {
         width: 3px;
         border: 0;
         border-radius: 2px;
-        background: #9584b7;
+        background: var(--jumoon-accent);
         opacity: 1;
         transform: none;
       }
     }
 
-    .ant-pro-sider-footer { margin: 0; padding: 0 12px 20px; border: 0; }
+    .ant-pro-sider-footer { margin: 0; padding: 0 12px 20px; border: 0; animation: none; }
     .jumoon-sider-tools { display: flex; flex-direction: column; align-items: stretch; }
     .jumoon-menu-toggle, .jumoon-account {
       display: flex;
       align-items: center;
       border: 0;
-      color: white;
+      color: var(--jumoon-text);
       font: inherit;
       cursor: pointer;
-      &:focus-visible { outline: 2px solid #b6a9d0; outline-offset: 2px; }
+      &:focus-visible { outline: 2px solid var(--jumoon-focus); outline-offset: 2px; }
     }
     .jumoon-menu-toggle {
-      justify-content: center;
-      gap: 10px;
+      position: relative;
+      overflow: hidden;
       height: 44px;
       border-radius: 8px;
-      background: #2d345b;
+      background: var(--jumoon-selected);
       font-size: 14px;
-      &:hover { background: #383e60; }
+      &:hover { background: var(--jumoon-field); }
     }
+    .jumoon-toggle-content {
+      position: absolute;
+      left: 50%;
+      width: max-content;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      transform: translateX(-50%);
+      transition: transform var(--jumoon-sider-time) var(--jumoon-sider-curve);
+    }
+    &.ant-layout-sider-collapsed .jumoon-toggle-content { transform: translateX(-9px); }
     .jumoon-account {
       width: 100%;
+      overflow: hidden;
       height: 58px;
       align-items: flex-end;
       margin-top: 14px;
       padding: 0 6px;
       gap: 10px;
-      border-top: 1px solid #3d4469;
+      border-top: 1px solid var(--jumoon-field);
       background: transparent;
       text-align: start;
     }
@@ -312,44 +418,35 @@ body {
       width: 36px;
       height: 36px;
       border-radius: 50%;
-      background: #9584b7;
-      color: #1b2144;
+      background: var(--jumoon-accent);
+      color: var(--jumoon-surface);
       font-size: 16px;
       font-weight: 700;
     }
     .jumoon-account-details {
       display: grid;
+      flex: 0 0 134px;
       min-width: 0;
       gap: 5px;
       margin-bottom: 2px;
       strong, small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
       strong { font-size: 15px; line-height: 18px; }
-      small { color: #dbd7ea; font-size: 13px; line-height: 16px; }
+      small { color: var(--jumoon-muted); font-size: 13px; line-height: 16px; }
     }
 
     &.ant-layout-sider-collapsed {
-      .ant-pro-sider-logo { padding: 0 18px; h1 { opacity: 0; } }
-      .ant-menu-root { padding-inline: 14px; }
-      .ant-menu-root .ant-menu-submenu-title, .ant-menu-root > .ant-menu-item {
-        justify-content: center;
-        margin: 0 0 1px !important;
-        padding-inline: 0 !important;
-      }
       .ant-menu-submenu-selected > .ant-menu-submenu-title {
-        color: white;
-        background: #2d345b;
+        color: var(--jumoon-primary);
+        background: var(--jumoon-selected);
         &::after {
           content: '';
           position: absolute;
           inset: 10px auto 10px 0;
           width: 3px;
           border-radius: 2px;
-          background: #9584b7;
+          background: var(--jumoon-accent);
         }
       }
-      .ant-pro-sider-footer { padding-inline: 14px; }
-      .jumoon-account { justify-content: center; padding-inline: 0; }
-      .jumoon-account-details { position: absolute; width: 0; opacity: 0; overflow: hidden; }
     }
   }
 }

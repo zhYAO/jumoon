@@ -4,7 +4,7 @@ from uuid import uuid4
 from sqlalchemy import text
 import pytest
 
-from app.payment_workbook import workbook
+from payment_fixtures import SCREENSHOT, legacy_workbook, payment_project
 from test_finance_and_reset import AUTH, account, auth, role
 
 LOG = "/admin-api/system/operate-log"
@@ -94,11 +94,10 @@ def test_payment_lifecycle_appears_in_operation_log_without_private_payloads(emp
     operator = auth(client, operator_login)
     finance = auth(client, finance_login)
     name = "付款审计验收项目"
-    project = db.scalar(text("INSERT INTO finance_project(name,owner_id) VALUES (:name,:id) RETURNING id"),
-                        {"name": name, "id": uid})
-    payment = {"projectId": project, "creatorName": "验收收款人", "amount": "12.30", "currency": "USD",
+    project = payment_project(db, uid, name, ("验收收款人",))
+    payment = {"projectId": project, "creatorName": "验收收款人", "payeeName": "验收收款人", "amount": "12.30", "currency": "USD",
                "method": "Bank", "payeeInfo": "PRIVATE-ACCOUNT-AUDIT", "remark": "PRIVATE-SNAPSHOT-AUDIT"}
-    creation = {**payment, "requestId": str(uuid4())}
+    creation = {**payment, "attachment": SCREENSHOT, "requestId": str(uuid4())}
     response = client.post(REQUESTS + "/create", headers=operator, json=creation)
     assert response.status_code == 200, response.text
     request_id = response.json()["data"]
@@ -167,11 +166,11 @@ def test_imported_payment_event_remains_available_in_historical_audit_queries(em
     _, finance_login = account(db, "finance")
     finance = auth(client, finance_login)
     project = "导入审计验收项目"
-    db.execute(text("INSERT INTO finance_project(name,owner_id) VALUES (:name,:id)"), {"name": project, "id": uid})
+    payment_project(db, uid, project, ("验收收款人",))
     record = {"number": "AUDIT-IMPORT-1", "project": project, "applicant": login["email"],
               "creatorName": "验收收款人", "amount": "19.20", "currency": "USD", "method": "Wise",
               "state": "待审核", "payeeInfo": "PRIVATE-IMPORT-ACCOUNT"}
-    file = workbook("PRIVATE-IMPORT-FILENAME", [record])
+    file = legacy_workbook("PRIVATE-IMPORT-FILENAME", [record])
     payload = {"name": file["name"], "content": file["content"], "rows": [2]}
     for expected in ("pending", "skip"):
         confirmation = client.post(IMPORT_CONFIRM, headers=finance, json=payload)

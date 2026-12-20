@@ -1,17 +1,17 @@
 import { useDialogFocus } from '@/shared/hooks/useDialogFocus';
-import { Alert, Button, ConfigProvider, Form, Input, Modal, Select, Spin, Table, Tag } from 'antd';
+import { Alert, Button, Form, Input, Modal, Select, Spin, Table, Tag } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { BeijingDatePicker } from '@/shared/components/BeijingDatePicker';
 import { beijingDateRange, beijingNow, formatBeijingTime } from '@/shared/utils/beijingTime';
 import { useState } from 'react';
 import { IdentityCell } from '@/domains/iam/components/IdentityCell';
+import { TableText } from '@/shared/components/TableText';
 import { operateLogService, type OperateLogPageQuery } from '@/domains/iam/services/operateLogService';
 import type { SysOperateLog } from '@/domains/iam/types';
 import { ListPagination } from '@/shared/components/ListPagination';
 import { PageLayout } from '@/shared/components/PageLayout';
 import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
-import { listButtonConfig, systemListPageTheme } from '@/shared/theme';
 import styles from './index.less';
 
 type Filters = Pick<OperateLogPageQuery, 'userEmail' | 'module' | 'success'> & {
@@ -34,7 +34,6 @@ function EventDetail({ row, onClose }: { row: SysOperateLog; onClose: () => void
   const { result, retry } = useReadQuery(operateLogService.get, row);
   const detail = 'data' in result ? result.data : undefined;
   return <Modal open centered width={662} title={row.actionName} className="jumoon-dialog" onCancel={onClose}
-    styles={{ mask: { backgroundColor: 'rgba(27, 33, 68, 0.36)' } }}
     footer={<Button type="primary" onClick={onClose}>关闭</Button>}>
     <p className="jumoon-dialog-hint">操作日志详情</p>
     {result.loading && <Spin />}
@@ -62,7 +61,7 @@ export default function SystemOperateLogPage() {
     setQuery({ ...query, userEmail, module, success, ...timeWindow(filters), pageNo: 1 });
   }
   const page = 'data' in result ? result.data : undefined;
-  return <ConfigProvider button={listButtonConfig} theme={systemListPageTheme}>
+  return <>
     <PageLayout className="jumoon-directory" title="操作日志">
       <Form form={form} className="jumoon-directory-filters" initialValues={initialFilters} onFinish={search}>
         <Form.Item name="period"><Select aria-label="操作时间" options={[
@@ -85,21 +84,23 @@ export default function SystemOperateLogPage() {
         {result.loading && <div className="jumoon-directory-loading"><Spin /></div>}
         {'error' in result && <Alert type="error" message="日志加载失败" description={result.error}
           action={<Button onClick={retry}>重试</Button>} />}
-        {page && <><div className={`jumoon-table-scroll ${styles.rows}`}><Table<SysOperateLog>
+        {page && <><div className={`jumoon-table-scroll ${styles.rows}`} role="region" aria-label="操作日志" tabIndex={0}>
+          <Table<SysOperateLog> tableLayout="fixed"
           rowKey={row => `${row.moduleCode ?? 'user'}:${row.id}`} dataSource={page.list}
           pagination={false} locale={{ emptyText: '暂无符合条件的操作记录' }} columns={[
-            { title: '时间', dataIndex: 'createdAt', width: '15%', render: value => formatBeijingTime(value) },
-            { title: '操作人', dataIndex: 'userEmail', width: '26%', ellipsis: { showTitle: false },
+            { title: '时间', dataIndex: 'createdAt', width: 180, render: value => formatBeijingTime(value) },
+            { title: '操作人', dataIndex: 'userEmail', width: '24%',
               render: (email: string, row) => <IdentityCell nickname={row.userNickname} email={email} /> },
-            { title: '操作', dataIndex: 'actionName', width: 120, ellipsis: true },
-            { title: '模块', dataIndex: 'module' }, { title: '操作对象', dataIndex: 'target', width: '22%', ellipsis: true },
-            { title: '结果', dataIndex: 'resultCode', render: code => <Tag bordered={false} color={code === 0 ? 'success' : 'error'}>{resultLabel(code)}</Tag> },
-            { title: '详情', width: 94, render: (_, row) => <Button type="link" onClick={() => setSelected(row)}>查看</Button> },
+            { title: '操作', dataIndex: 'actionName', width: 150, render: value => <TableText>{value}</TableText> },
+            { title: '模块', dataIndex: 'module', width: 120, render: value => <TableText>{value}</TableText> },
+            { title: '操作对象', dataIndex: 'target', render: value => <TableText>{value || '—'}</TableText> },
+            { title: '结果', dataIndex: 'resultCode', width: 95, render: code => <Tag bordered={false} color={code === 0 ? 'success' : 'error'}>{resultLabel(code)}</Tag> },
+            { title: '详情', width: 100, render: (_, row) => <Button type="link" onClick={() => setSelected(row)}>查看</Button> },
           ]} /></div>
           <ListPagination current={query.pageNo} total={page.total}
-            pageSize={query.pageSize} onChange={pageNo => setQuery({ ...query, pageNo })} /></>}
+            pageSize={query.pageSize} onChange={(pageNo, pageSize) => setQuery({ ...query, pageNo, pageSize })} /></>}
       </section>
     </PageLayout>
     {selected && <EventDetail row={selected} onClose={() => setSelected(undefined)} />}
-  </ConfigProvider>;
+  </>;
 }

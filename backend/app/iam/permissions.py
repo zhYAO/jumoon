@@ -84,3 +84,9 @@ def employee_access(request: Request, db: Session, permission: str):
 def can_delete_business_record(actor, info, owner_id: int) -> bool:
     """Check ownership only after verifying the corresponding menu permission."""
     return actor.id == owner_id or info["isSuperAdmin"] or "manager" in info["roles"]
+
+
+def can_delete_payment(actor, info, applicant_id: int, state: str) -> bool:
+    if state == "paid":
+        return info["isSuperAdmin"]
+    return can_delete_business_record(actor, info, applicant_id)

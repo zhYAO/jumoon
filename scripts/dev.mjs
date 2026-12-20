@@ -56,6 +56,26 @@ function start(name, command, args, options) {
   });
 }
 
+const backend = {
+  cwd: new URL('../backend/', import.meta.url),
+  env: {
+    ...process.env,
+    DATABASE_URL: process.env.DATABASE_URL || 'postgresql+psycopg:///jumoon',
+    APP_ORIGIN: process.env.APP_ORIGIN || `http://localhost:${frontendPort}`,
+  },
+};
+
+if (mode !== 'frontend') {
+  // FastAPI connects lazily. Check the same database before Umi advertises a usable URL.
+  const { status, error } = spawnSync('uv', ['run', '--locked', 'python', 'check_dev_db.py'], {
+    ...backend,
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  if (error) console.error(`数据库检查启动失败：${error.message}`);
+  if (status !== 0) process.exit(status ?? 1);
+}
+
 process.on('SIGINT', () => stop(130));
 process.on('SIGTERM', () => stop(143));
 
@@ -71,12 +91,5 @@ start('前端', process.execPath, [maxCli, 'dev', ...frontendArgs], {
 if (mode !== 'frontend') {
   start('后端', 'uv', [
     'run', '--locked', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000',
-  ], {
-    cwd: new URL('../backend/', import.meta.url),
-    env: {
-      ...process.env,
-      DATABASE_URL: process.env.DATABASE_URL || 'postgresql+psycopg:///jumoon',
-      APP_ORIGIN: process.env.APP_ORIGIN || `http://localhost:${frontendPort}`,
-    },
-  });
+  ], backend);
 }

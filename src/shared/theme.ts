@@ -1,35 +1,100 @@
 import type { ThemeConfig } from 'antd';
 
-const primaryColor = '#1b2144';
-const optionHoverBackground = 'var(--jumoon-option-hover-bg)';
+// Ant Design 和图表需要实际颜色值。页面样式统一使用由同一份色板生成的 --jumoon-* 变量。
+export const colors = {
+  primary: '#614585',
+  accent: '#9884b7',
+  gold: '#e5c369',
+  link: '#4c3970',
+  canvas: '#fbfafd',
+  surface: '#ffffff',
+  text: '#30233f',
+  muted: '#6f6479',
+  placeholder: '#81778d',
+  line: '#e4dfea',
+  rule: '#eeeaf2',
+  field: '#d6cfdf',
+  focus: '#baa9d0',
+  pale: '#f0ecf7',
+  wash: '#f8f6fb',
+  selected: '#e6def0',
+  success: '#2e6c54',
+  'success-bg': '#e6f2eb',
+  approved: '#685384',
+  'approved-bg': '#eee7f6',
+  pending: '#805b1c',
+  'pending-bg': '#fcf0d7',
+  danger: '#a13d4d',
+  'danger-bg': '#fae8ec',
+  neutral: '#f7f8fb',
+  chart: '#765d9a',
+  'chart-lilac': '#b9a3d4',
+  'chart-teal': '#639b95',
+  'chart-rose': '#a96880',
+  'chart-blue': '#7591bb',
+  'chart-copper': '#be7950',
+  'chart-indigo': '#445486',
+  'chart-sage': '#96af72',
+  'chart-coral': '#dc8d89',
+  'chart-ocean': '#397c97',
+  'chart-wash': '#f5f2fa',
+  mask: 'rgba(27, 33, 68, 0.4)',
+};
+
+export function applyTheme(root: HTMLElement) {
+  for (const [name, value] of Object.entries(colors)) {
+    root.style.setProperty('--jumoon-' + name, value);
+  }
+}
 
 export const appTheme: ThemeConfig = {
-  components: {
-    Select: {
-      optionSelectedColor: 'var(--jumoon-option-selected-color)',
-      optionSelectedBg: 'var(--jumoon-option-selected-bg)',
-      optionActiveBg: optionHoverBackground,
-    },
-    DatePicker: {
-      colorPrimary: primaryColor,
-      cellHoverBg: optionHoverBackground,
-      cellActiveWithRangeBg: '#eee7f6',
-    },
-  },
-};
-
-export const listButtonConfig = { autoInsertSpace: false };
-
-export const listPageTheme: ThemeConfig = {
   token: {
-    colorPrimary: primaryColor,
-    colorBorder: '#dde2eb',
+    colorPrimary: colors.primary,
+    colorPrimaryHover: colors.link,
+    colorPrimaryBg: colors.pale,
+    colorLink: colors.primary,
+    colorLinkHover: colors.link,
+    colorText: colors.text,
+    colorTextHeading: colors.text,
+    colorTextSecondary: colors.muted,
+    colorTextPlaceholder: colors.placeholder,
+    colorBgLayout: colors.canvas,
+    colorBgContainer: colors.surface,
+    colorBgMask: colors.mask,
+    colorBorder: colors.field,
+    colorBorderSecondary: colors.line,
+    colorSplit: colors.line,
+    colorError: colors.danger,
+    colorErrorBg: colors['danger-bg'],
+    colorSuccess: colors.success,
+    colorSuccessBg: colors['success-bg'],
+    colorWarning: colors.pending,
+    colorWarningBg: colors['pending-bg'],
+    colorInfo: colors.primary,
+    colorInfoBg: colors.pale,
+    controlItemBgHover: colors.wash,
     controlHeight: 44,
+    controlHeightLG: 44,
     borderRadius: 6,
-    fontFamily: 'inherit',
+    borderRadiusLG: 8,
+    fontFamily: '"Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif',
   },
-};
-
-export const systemListPageTheme: ThemeConfig = {
-  token: { ...listPageTheme.token, colorText: '#253047', colorLink: '#665282' },
+  components: {
+    Button: {
+      primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none',
+      defaultBorderColor: colors.line, fontWeight: 500, contentFontSize: 15,
+    },
+    Pagination: { itemSize: 36 },
+    Table: {
+      headerBg: colors.wash, headerColor: colors.muted, headerSplitColor: 'transparent',
+      borderColor: colors.rule, rowHoverBg: colors.wash, rowExpandedBg: colors.surface,
+    },
+    Select: {
+      optionSelectedColor: colors.primary,
+      optionSelectedBg: colors.pale,
+      optionActiveBg: colors.wash,
+      multipleItemBg: colors.pale,
+    },
+    DatePicker: { cellHoverBg: colors.wash, cellActiveWithRangeBg: colors.pale },
+  },
 };

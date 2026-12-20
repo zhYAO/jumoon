@@ -45,6 +45,8 @@ describe('付款管理页签', () => {
     expect(html).toContain('aria-label="查询条件"');
     expect(html).toContain(`aria-label="${label}" aria-busy="true"`);
     expect(html).toMatch(/<thead[^>]*>.*付款金额.*<\/thead>/);
+    expect(html).not.toMatch(/<thead[^>]*>.*申请编号.*<\/thead>/);
+    expect(html).toContain(view === 'paid' ? '付款完成时间' : '申请时间');
     expect(html).not.toMatch(/暂无(已付款记录|符合条件的付款申请)/);
   });
 });

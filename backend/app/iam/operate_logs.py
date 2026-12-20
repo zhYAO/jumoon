@@ -14,7 +14,7 @@ router = APIRouter(prefix="/admin-api/system/operate-log")
 ACTIONS = {"system:user:create": "新建用户", "system:user:delete": "删除用户", "system:user:update": "编辑用户",
            "system:user:assign-role": "调整员工角色", "system:user:update-password": "重置密码",
            "system:user:update-status": "调整员工状态"}
-MODULE_NAMES = {"user": "用户管理", "project": "项目管理", "payment": "付款管理"}
+MODULE_NAMES = {"user": "用户管理", "project": "项目管理", "membership": "项目管理", "payment": "付款管理"}
 USER_SOURCE = """FROM iam_operation_log l LEFT JOIN iam_user a ON a.id=l.actor_id
                  LEFT JOIN iam_user t ON t.id=l.target_id"""
 USER_COLUMNS = """'user' AS module_code,l.id,l.created_at,l.action,l.result_code,
@@ -37,7 +37,18 @@ PROJECT_DELETED = """SELECT 'project' AS module_code,-p.id AS id,p.deleted_at AS
                             0 AS result_code,a.email AS actor,a.nickname AS nickname,true AS legacy_nickname,p.name AS target
                      FROM finance_project p JOIN iam_user a ON a.id=p.deleted_by
                      WHERE p.deleted_at IS NOT NULL"""
-MODULE_QUERIES = {"project": PROJECT_QUERY + " UNION ALL " + PROJECT_DELETED,
+# Membership IDs have their own namespace, independent of the project IDs above.
+MEMBERSHIP_QUERY = """
+    SELECT 'membership' AS module_code,change.id,change.created_at,change.action,0 AS result_code,
+           a.email AS actor,a.nickname AS nickname,true AS legacy_nickname,
+           p.name || ' · ' || c.name AS target
+    FROM finance_project_creator pc
+    JOIN finance_project p ON p.id=pc.project_id JOIN finance_creator c ON c.id=pc.creator_id
+    CROSS JOIN LATERAL (VALUES (pc.id,pc.added_at,'添加达人',pc.added_by),
+                               (-pc.id,pc.removed_at,'移出达人',pc.removed_by))
+        AS change(id,created_at,action,actor_id)
+    JOIN iam_user a ON a.id=change.actor_id"""
+MODULE_QUERIES = {"project": " UNION ALL ".join((PROJECT_QUERY, PROJECT_DELETED, MEMBERSHIP_QUERY)),
                   "user": f"SELECT {USER_COLUMNS} {USER_SOURCE}",
                   "payment": f"SELECT {PAYMENT_COLUMNS} {PAYMENT_SOURCE}"}
 
@@ -63,7 +74,7 @@ def instant(value: datetime) -> datetime:
 
 @router.get("/page", dependencies=[Depends(audit_reader)])
 def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=2147483647)] = 1,
-         pageSize: Annotated[int, Query(ge=1, le=100)] = 20, userEmail: Annotated[str, Query(max_length=320)] = "",
+         pageSize: Annotated[int, Query(ge=1, le=100)] = 10, userEmail: Annotated[str, Query(max_length=320)] = "",
          module: str = "", includePayment: bool = False, includeProject: bool = False,
          actionName: str = "", success: bool | None = None,
          resultCode: int | None = None,
@@ -111,13 +122,18 @@ def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=
 
 @router.get("/get", dependencies=[Depends(audit_reader)])
 def detail(id: Annotated[int, Query(ge=-9223372036854775807, le=9223372036854775807)], module: str = "user", db: Session = Depends(database)):
-    if id == 0 or (id < 0 and module != "project"):
+    if id == 0 or (id < 0 and module not in ("project", "membership")):
         raise HTTPException(422, "日志编号无效")
     if module == "payment":
         row = db.execute(text(f"""SELECT {PAYMENT_COLUMNS},p.name AS project_name {PAYMENT_SOURCE}
                                   JOIN finance_project p ON p.id=r.project_id WHERE e.id=:id"""), {"id": id}).one_or_none()
         if row is not None:
             return {"code": 0, "data": {**event(row), "projectName": row.project_name, "changes": None}, "msg": ""}
+    elif module == "membership":
+        row = db.execute(text(MEMBERSHIP_QUERY + " WHERE pc.id=:link AND change.id=:id"),
+                         {"link": abs(id), "id": id}).one_or_none()
+        if row is not None:
+            return {"code": 0, "data": {**event(row), "changes": f"{row.action}「{row.target}」。"}, "msg": ""}
     elif module == "project":
         query = PROJECT_QUERY if id > 0 else PROJECT_DELETED
         row = db.execute(text(query + " AND p.id=:id"), {"id": abs(id)}).one_or_none()

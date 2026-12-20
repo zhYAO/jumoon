@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAccess } from '@umijs/max';
 import { Button } from 'antd';
 import { requests, states, type RequestRow } from '@/domains/finance/requests';
 import type { Payment } from '@/domains/finance/queries';
@@ -6,10 +7,11 @@ import { DeleteConfirmation } from '@/shared/components/DeleteConfirmation';
 
 export function DeletePayment({ row, refresh }: { row: RequestRow | Payment; refresh: () => void }) {
   const [open, setOpen] = useState(false);
+  const { canDeletePaidPayment } = useAccess();
   const id = 'requestId' in row ? row.requestId : row.id;
   const state = 'state' in row ? row.state : 'paid';
   const version = row.version;
-  if (!row.canDelete || id == null || version == null) return null;
+  if (!row.canDelete || id == null || version == null || (state === 'paid' && !canDeletePaidPayment)) return null;
   return <>
     <Button type="link" size="small" danger onClick={() => setOpen(true)}>删除</Button>
     {open && <DeleteConfirmation subject="付款单" remove={() => requests.remove(id, version)}

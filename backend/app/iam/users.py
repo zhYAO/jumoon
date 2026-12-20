@@ -137,7 +137,7 @@ def create_employee(data: CreateEmployee, request: Request, creator=Depends(acco
 @router.get("/user/page")
 def employee_page(reader=Depends(directory_reader), db: Session = Depends(database),
                   pageNo: Annotated[int, Query(ge=1, le=2147483647)] = 1,
-                  pageSize: Annotated[int, Query(ge=1, le=100)] = 20,
+                  pageSize: Annotated[int, Query(ge=1, le=100)] = 10,
                   email: Annotated[str, Query(max_length=320)] = "",
                   nickname: Annotated[str, Query(max_length=128)] = "",
                   roleId: Annotated[int | None, Query(gt=0)] = None,

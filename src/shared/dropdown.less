@@ -1,9 +1,9 @@
 :root {
-  --jumoon-option-hover-bg: #f3f0f7;
-  --jumoon-option-selected-bg: #1b2144;
-  --jumoon-option-selected-hover-bg: #2d345b;
-  --jumoon-option-selected-color: #fff;
-  --jumoon-option-outline: #9281b4;
+  --jumoon-option-hover-bg: var(--jumoon-wash);
+  --jumoon-option-selected-bg: var(--jumoon-pale);
+  --jumoon-option-selected-hover-bg: var(--jumoon-selected);
+  --jumoon-option-selected-color: var(--jumoon-primary);
+  --jumoon-option-outline: var(--jumoon-accent);
 }
 
 .ant-select-dropdown {
@@ -16,7 +16,10 @@
     // Ant Design uses the primary color for the multiselect check independently of option text.
     .ant-select-item-option-state { color: inherit; }
 
-    &.ant-select-item-option-active { background-color: var(--jumoon-option-selected-hover-bg); }
+    &.ant-select-item-option-active {
+      background-color: var(--jumoon-option-selected-hover-bg);
+      color: var(--jumoon-option-selected-color);
+    }
   }
 }
 
@@ -61,6 +64,7 @@
 .ant-picker-dropdown {
   .ant-picker-cell-in-view:is(.ant-picker-cell-selected, .ant-picker-cell-range-start, .ant-picker-cell-range-end) {
     &:not(.ant-picker-cell-disabled):hover .ant-picker-cell-inner {
+      color: var(--jumoon-option-selected-color);
       background-color: var(--jumoon-option-selected-hover-bg);
     }
   }

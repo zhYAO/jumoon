@@ -1,10 +1,11 @@
 import { apiRequest } from '@/shared/api/client';
+import type { Cooperation } from './requests';
 
 export const paidKeywordMaxLength = 128;
 
 type ProjectSelection = number | 'all';
 export type Selection = { projectId?: ProjectSelection; currency?: string };
-export type PaidQuery = Selection & { keyword?: string; method?: string; paidOn?: string; pageNo?: number };
+export type PaidQuery = Selection & { keyword?: string; method?: string; paidOn?: string; pageNo?: number; pageSize?: number };
 export type Catalog = {
   projects: { id: number; name: string }[];
   currencies: string[];
@@ -12,11 +13,11 @@ export type Catalog = {
   currency: string | null;
 };
 type AmountGroup = { name: string; amount: string };
-type CurrencySummary = { currency: string; total: string; count: number; months: AmountGroup[]; methods: AmountGroup[] };
+export type CurrencySummary = { currency: string; total: string; count: number; months: AmountGroup[]; methods: (AmountGroup & { count: number })[] };
 export type Summary = Catalog & Omit<CurrencySummary, 'currency'> & { byCurrency: CurrencySummary[] };
-export type Payment = {
+export type Payment = Cooperation & {
   canDelete: boolean; version: number | null;
-  id: number; requestId: number | null; hasReceipt: boolean; applicationNo: string; projectId: number; creatorName: string;
+  id: number; requestId: number | null; hasReceipt: boolean; applicationNo: string; projectId: number;
   applicant: string; method: string; currency: string; amount: string; paidAt: string;
 };
 type PaidPage = Catalog & { methods: string[]; list: Payment[]; total: number };

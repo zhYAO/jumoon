@@ -1,7 +1,6 @@
-import { ConfigProvider, Table, type TableProps } from 'antd';
+import { Table, type TableProps } from 'antd';
 import type { ReactNode } from 'react';
 import { ListPagination } from '@/shared/components/ListPagination';
-import { systemListPageTheme } from '@/shared/theme';
 import styles from './index.less';
 
 type Props<Row> = {
@@ -16,12 +15,13 @@ type Props<Row> = {
   rows?: Row[];
   columns: TableProps<Row>['columns'];
   current: number;
+  pageSize: number;
   total?: number;
-  onPageChange: (pageNo: number) => void;
+  onPageChange: (pageNo: number, pageSize: number) => void;
 };
 
 export default function PaymentResults<Row extends { id: number }>({
-  title, description, actions, label, className, loading, error, emptyText, rows, columns, current, total, onPageChange,
+  title, description, actions, label, className, loading, error, emptyText, rows, columns, current, total, pageSize, onPageChange,
 }: Props<Row>) {
   const paginationClass = total == null
     ? `${styles.paymentPagination} ${styles.paymentPaginationPending}`
@@ -33,14 +33,12 @@ export default function PaymentResults<Row extends { id: number }>({
       {actions}
     </header>
     {error}
-    <ConfigProvider theme={systemListPageTheme}>
-      <div className={`jumoon-table-scroll ${className}`} role="region" aria-label={label} aria-busy={loading} tabIndex={0}>
-        <Table<Row> rowKey="id" dataSource={rows} pagination={false} columns={columns}
-          loading={{ spinning: loading, delay: 150 }}
-          locale={{ emptyText: loading || error ? () => null : emptyText }} />
-      </div>
-      <ListPagination className={paginationClass} current={current} total={total ?? 0}
-        unit="条记录" onChange={onPageChange} />
-    </ConfigProvider>
+    <div key={current + '-' + pageSize} className={`jumoon-table-scroll ${className}`} role="region" aria-label={label} aria-busy={loading} tabIndex={0}>
+      <Table<Row> rowKey="id" dataSource={rows} pagination={false} columns={columns} tableLayout="auto"
+        loading={{ spinning: loading, delay: 150 }}
+        locale={{ emptyText: loading || error ? () => null : emptyText }} />
+    </div>
+    <ListPagination className={paginationClass} current={current} total={total ?? 0}
+      pageSize={pageSize} unit="条记录" onChange={onPageChange} />
   </section>;
 }

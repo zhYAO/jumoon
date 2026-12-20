@@ -66,7 +66,10 @@ def login(data: Login, response: Response, db: Session = Depends(database)):
 
 @router.post("/refresh-token")
 def refresh(request: Request, response: Response, db: Session = Depends(database)):
-    hashed = sessions.digest(request.cookies.get(sessions.COOKIE, ""))
+    cookie = request.cookies.get(sessions.COOKIE)
+    if not cookie:
+        raise HTTPException(401, "登录已过期，请重新登录")
+    hashed = sessions.digest(cookie)
     user = db.execute(text("""
         SELECT u.* FROM iam_user u JOIN iam_session s ON s.user_id=u.id
         WHERE s.refresh_digest=:digest AND u.enabled FOR UPDATE OF u
