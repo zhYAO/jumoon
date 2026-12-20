@@ -20,8 +20,9 @@ const aud = {
   methods: [{ name: 'Bank', count: 3, amount: '10.00' }, { name: 'Wise', count: 1, amount: '90.00' }],
 };
 
-function render(currency: string, groups: CurrencySummary[], projectId: number | 'all' = 'all') {
-  query.mockReturnValue({ data: {
+function render(currency: string, groups: CurrencySummary[], projectId: number | 'all' = 'all',
+  codes = groups.map(group => group.currency)) {
+  query.mockReturnValue({ filterData: { currencies: codes }, data: {
     projectId, currency, byCurrency: groups, count: groups.reduce((n, group) => n + group.count, 0),
     projects: [{ id: 1, name: '测试项目' }],
   } });
@@ -41,12 +42,13 @@ describe('财务看板的筛选结果', () => {
     const groups = ['AUD','CAD','CNY','EUR','GBP','HKD','JPY','SGD','USD'].map((currency, i) => ({
       ...aud, currency, total: i === 6 ? '90071992547409.93' : String(1000 + i) + '.01',
     }));
-    const html = render('all', groups, projectId);
+    const html = render('all', groups, projectId, ['JPY','CAD','EUR','GBP','HKD','SGD','AUD','CNY','USD']);
     const summary = html.split('aria-label="付款汇总"')[1].split('</section>')[0];
     expect(summary).toContain('已付款笔数');
     expect(summary).toContain('36 笔');
     expect(summary).toContain('收款总额');
-    expect(summary.match(/<dt>/g)).toHaveLength(9);
+    expect(Array.from(summary.matchAll(/([A-Z]{3})<\/dt>/g), match => match[1]))
+      .toEqual(['CNY','USD','EUR','JPY','CAD','GBP','HKD','SGD','AUD']);
     expect(summary.match(/<img /g)).toHaveLength(9);
     expect(summary).toMatch(/jp\.svg"[^>]*>JPY<\/dt><dd>90,071,992,547,409.93<\/dd>/);
     expect(summary).toMatch(/us\.svg"[^>]*>USD<\/dt><dd>1,008.01<\/dd>/);

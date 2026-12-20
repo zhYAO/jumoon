@@ -12,13 +12,15 @@ import { PaymentExcelDialog } from './dialogs';
 import styles from './index.less';
 import dashboard from './dashboard.less';
 
-function ReceiptTotals({ groups }: { groups: CurrencySummary[] }) {
+function ReceiptTotals({ groups, currencies }: { groups: CurrencySummary[]; currencies: string[] }) {
+  const order = new Map(currencies.map((code, index) => [code, index]));
+  const rank = (group: CurrencySummary) => order.get(group.currency) ?? currencies.length;
   return <div className={dashboard.receipts}>
     <span>收款总额</span>
     {groups.length <= 1
       ? <strong>{groups.length ? <>{currencyFlag(groups[0].currency)}{groups[0].currency + ' ' + formatAmount(groups[0].total)}</> : '—'}</strong>
       : <dl aria-label="分币种收款总额">
-        {groups.map(({ currency, total }) => {
+        {[...groups].sort((a, b) => rank(a) - rank(b)).map(({ currency, total }) => {
           const amount = formatAmount(total);
           const size = amount.length > 12 ? dashboard.longAmount : amount.length > 10 ? dashboard.mediumAmount : undefined;
           return <div key={currency} className={size}>
@@ -49,7 +51,7 @@ export default function Dashboard() {
           <strong>{data.count} 笔</strong>
           {months.length > 0 && <small>{monthPeriod(months)} · 共 {months.length} 个月 · {groups.length} 个币种</small>}
         </div>
-        <ReceiptTotals groups={groups} />
+        <ReceiptTotals groups={groups} currencies={catalog?.currencies ?? []} />
       </section>
       <section className={`jumoon-card ${dashboard.panel}`}>
         <header>
