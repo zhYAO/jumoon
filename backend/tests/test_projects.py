@@ -88,7 +88,7 @@ def test_project_creator_reuse_search_membership_and_audit(employee):
     assert client.post(url, headers=editor, json=data).json()["data"] == 1
     assert client.delete(removal, headers=editor).status_code == 409
     assert page("mia")["total"] == 2
-    assert client.delete(PATH+"/delete", headers=editor, params={"id":pid}).status_code == 403
+    assert client.delete(PATH+"/delete", headers=editor, params={"id":pid}).status_code == 409
 
     log = "/admin-api/system/operate-log"
     events = client.get(log+"/page?module=project", headers=manager).json()["data"]["list"]

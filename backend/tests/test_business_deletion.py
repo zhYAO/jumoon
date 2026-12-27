@@ -17,7 +17,7 @@ LOG = "/admin-api/system/operate-log"
 
 
 @pytest.mark.parametrize("admin_role", ["manager", "super_admin"])
-def test_project_deletion_checks_owner_and_menu_and_preserves_audit(employee, admin_role):
+def test_project_deletion_checks_menu_and_preserves_audit(employee, admin_role):
     client, db, uid, login = employee
     owner = auth(client, login)
     _, colleague = account(db, "pm")
@@ -27,11 +27,10 @@ def test_project_deletion_checks_owner_and_menu_and_preserves_audit(employee, ad
     payload = {"name": "原项目", "requestId": str(uuid4())}
     pid = client.post(PROJECT+"/create", json=payload, headers=owner).json()["data"]
     url = f"{PROJECT}/delete?id={pid}"
-    for headers, allowed in [(owner, True), (other, False), (manager, True)]:
-        assert client.get(PROJECT+"/page", headers=headers).json()["data"]["list"][0]["canDelete"] is allowed
-    assert client.delete(url, headers=other).status_code == 403
+    for headers in (owner, other, manager):
+        assert client.get(PROJECT+"/page", headers=headers).json()["data"]["list"][0]["canDelete"]
     assert client.delete(url, headers={**owner, "Origin": "https://other.test"}).status_code == 403
-    assert client.delete(url, headers=owner).status_code == 200
+    assert client.delete(url, headers=other).status_code == 200
     assert client.delete(url, headers=manager).status_code == 404
     assert client.get(PROJECT+"/page", headers=manager).json()["data"]["total"] == 0
     for path in (PAY+"/page", PAID, SUMMARY):
@@ -45,6 +44,7 @@ def test_project_deletion_checks_owner_and_menu_and_preserves_audit(employee, ad
     assert {e["actionName"] for e in events} == {"新建项目", "删除项目"}
     assert len({e["id"] for e in events}) == 2
     for event in events:
+        assert event["userEmail"] == (colleague if event["actionName"] == "删除项目" else login)["email"]
         detail = client.get(LOG+"/get", headers=manager, params={"module":"project","id":event["id"]}).json()["data"]
         assert detail["changes"] == event["actionName"]+"「原项目」。"
     pid = client.post(PROJECT+"/create", headers=owner, json={**payload,"requestId":str(uuid4())}).json()["data"]
@@ -58,6 +58,29 @@ def test_project_deletion_checks_owner_and_menu_and_preserves_audit(employee, ad
     role(db, uid, "operator")
     assert client.delete(f"{PROJECT}/delete?id={pid}", headers=owner).status_code == 403
     assert client.delete(f"{PROJECT}/delete?id={pid}", headers=manager).status_code == 200
+
+
+def test_project_menu_alone_grants_deletion_and_is_rechecked_on_confirm(employee):
+    client, db, _, login = employee
+    owner = auth(client, login)
+    _, colleague = account(db, "operator")
+    viewer = auth(client, colleague)
+    payload = {"name": "同事的空项目", "requestId": str(uuid4())}
+    pid = client.post(PROJECT+"/create", json=payload, headers=owner).json()["data"]
+    url = f"{PROJECT}/delete?id={pid}"
+    assert client.get(PROJECT+"/page", headers=viewer).status_code == 403
+    assert client.delete(url, headers=viewer).status_code == 403
+
+    grant = text("""INSERT INTO iam_role_menu(role_id,menu_id)
+                    SELECT r.id,m.id FROM iam_role r CROSS JOIN iam_menu m
+                    WHERE r.code='operator' AND m.permission='project:query' RETURNING role_id,menu_id""")
+    ids = db.execute(grant).mappings().one()
+    assert client.get(PROJECT+"/page", headers=viewer).json()["data"]["list"][0]["canDelete"]
+    assert client.post(PROJECT+"/create", json=payload, headers=viewer).status_code == 403
+    db.execute(text("DELETE FROM iam_role_menu WHERE role_id=:role_id AND menu_id=:menu_id"), ids)
+    assert client.delete(url, headers=viewer).status_code == 403
+    db.execute(grant)
+    assert client.delete(url, headers=viewer).status_code == 200
 
 
 def payment(pid):

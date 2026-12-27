@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db import database
 from app.iam.auth import same_origin
-from app.iam.permissions import authorized_employee, can_delete_business_record, employee_access
+from app.iam.permissions import employee_access
 from app.project_creators import CreatorBatch, CreatorName, add_creators, project_names
 
 router = APIRouter(prefix="/admin-api/project")
@@ -25,20 +25,20 @@ HAS_PAYMENTS = """
 """
 
 
-def project(row, actor, info):
+def project(row):
     year = f"{row.year}-" if row.year else ""
-    return {"canDelete": not row.creators and not row.has_payments and can_delete_business_record(actor, info, row.owner_id),
+    return {"canDelete": not row.creators and not row.has_payments,
             "id": row.id, "name": row.name, "code": f"JM-{year}{row.id:04d}", "creators": row.creators}
 
 
 @router.get("/page")
 def page(request: Request, db: Session = Depends(database), name: Annotated[str, Query(max_length=160)] = "",
          pageNo: Annotated[int, Query(ge=1, le=10000000)] = 1, pageSize: Annotated[int, Query(ge=1, le=100)] = 10):
-    actor, info = authorized_employee(request, db, "project:query")
+    employee_access(request, db, "project:query")
     # Page projects before expanding their members. Matches never hide other members of the same project.
     rows = db.execute(text(f"""
         WITH filtered AS (
-            SELECT id,name,owner_id,extract(year FROM created_at AT TIME ZONE 'Asia/Shanghai')::int AS year
+            SELECT id,name,extract(year FROM created_at AT TIME ZONE 'Asia/Shanghai')::int AS year
             FROM finance_project p WHERE p.deleted_at IS NULL AND (
                 :name='' OR strpos(lower(p.name),lower(:name))>0 OR EXISTS (
                     SELECT FROM finance_project_creator pc JOIN finance_creator c ON c.id=pc.creator_id
@@ -58,7 +58,7 @@ def page(request: Request, db: Session = Depends(database), name: Annotated[str,
         FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page p ON true
         ORDER BY p.id DESC
     """), {"name": normalize("NFC", name.strip()), "size": pageSize, "offset": (pageNo-1)*pageSize}).all()
-    items = [project(r, actor, info) for r in rows if r.id is not None]
+    items = [project(r) for r in rows if r.id is not None]
     return {"code": 0, "data": {"list": items, "total": rows[0].total}, "msg": ""}
 
 
@@ -107,12 +107,10 @@ def create(data: ProjectCreate, request: Request, db: Session = Depends(database
     return {"code": 0, "data": uid, "msg": ""}
 
 
-def lock_project(db: Session, project_id: int):
-    row = db.execute(text("SELECT owner_id FROM finance_project WHERE id=:id AND deleted_at IS NULL FOR UPDATE"),
-                     {"id": project_id}).one_or_none()
-    if row is None:
+def lock_project(db: Session, project_id: int) -> None:
+    if db.scalar(text("SELECT id FROM finance_project WHERE id=:id AND deleted_at IS NULL FOR UPDATE"),
+                 {"id": project_id}) is None:
         raise HTTPException(404, "项目不存在或已删除")
-    return row
 
 
 @router.post("/{pid:int}/creators", dependencies=[Depends(same_origin)])
@@ -141,10 +139,8 @@ def detach(pid: int, membership_id: int, request: Request, db: Session = Depends
 
 @router.delete("/delete", dependencies=[Depends(same_origin)])
 def delete_project(id: Annotated[int, Query(gt=0)], request: Request, db: Session = Depends(database)):
-    actor, info = authorized_employee(request, db, "project:query")
-    row = lock_project(db, id)
-    if not can_delete_business_record(actor, info, row.owner_id):
-        raise HTTPException(403, "只能删除自己创建的项目")
+    actor = employee_access(request, db, "project:query")
+    lock_project(db, id)
     if db.scalar(text("SELECT EXISTS (SELECT FROM finance_project_creator WHERE project_id=:id AND removed_at IS NULL)"),
                  {"id": id}):
         raise HTTPException(409, "项目仍有关联达人，请先移出达人")
