@@ -6,6 +6,7 @@ const BASE = '/admin-api/system/operate-log';
 
 export type OperateLogPageQuery = PageQuery & {
   userEmail?: string;
+  actor?: string;
   module?: OperateLogModuleCode | 'system';
   actionName?: string;
   resultCode?: number;

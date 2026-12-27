@@ -14,7 +14,7 @@ import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
 import styles from './index.less';
 
-type Filters = Pick<OperateLogPageQuery, 'userEmail' | 'module' | 'success'> & {
+type Filters = Pick<OperateLogPageQuery, 'actor' | 'module' | 'success'> & {
   period: number;
   range?: [Dayjs, Dayjs];
 };
@@ -57,8 +57,8 @@ export default function SystemOperateLogPage() {
   const { result, retry } = useReadQuery(operateLogService.page, query);
   const [selected, setSelected] = useState<SysOperateLog>();
   function search(filters: Filters) {
-    const { userEmail, module, success } = filters;
-    setQuery({ ...query, userEmail, module, success, ...timeWindow(filters), pageNo: 1 });
+    const { actor, module, success } = filters;
+    setQuery({ ...query, actor, module, success, ...timeWindow(filters), pageNo: 1 });
   }
   const page = 'data' in result ? result.data : undefined;
   return <>
@@ -67,11 +67,13 @@ export default function SystemOperateLogPage() {
         <Form.Item name="period"><Select aria-label="操作时间" options={[
           { value: 7, label: '操作时间 · 最近 7 天' }, { value: 30, label: '操作时间 · 最近 30 天' },
           { value: 0, label: '自定义时间' }]} /></Form.Item>
-        {period === 0 && <Form.Item name="range" rules={[{ required: true, message: '请选择时间范围' },
+        {period === 0 && <Form.Item name="range" className={styles.range} rules={[{ required: true, message: '请选择时间范围' },
           { validator: (_, value?: [Dayjs, Dayjs]) => value && value[1].startOf('day').diff(value[0].startOf('day'), 'day') >= 90 ?
               Promise.reject(new Error('查询范围最多 90 天')) : Promise.resolve() }]}>
           <BeijingDatePicker.RangePicker /></Form.Item>}
-        <Form.Item name="userEmail"><Input allowClear aria-label="操作人" placeholder="操作人" /></Form.Item>
+        <Form.Item name="actor" className={styles.actor}>
+          <Input allowClear aria-label="操作人" placeholder="操作人昵称或邮箱" maxLength={320} />
+        </Form.Item>
         <Form.Item name="module"><Select allowClear aria-label="模块" placeholder="模块" options={[
           { value: 'system', label: '用户管理' }, { value: 'project', label: '项目管理' }, { value: 'payment', label: '付款管理' }]} /></Form.Item>
         <Form.Item name="success"><Select allowClear aria-label="操作结果" placeholder="操作结果" options={[

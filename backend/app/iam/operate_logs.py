@@ -75,6 +75,7 @@ def instant(value: datetime) -> datetime:
 @router.get("/page", dependencies=[Depends(audit_reader)])
 def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=2147483647)] = 1,
          pageSize: Annotated[int, Query(ge=1, le=100)] = 10, userEmail: Annotated[str, Query(max_length=320)] = "",
+         actor: Annotated[str, Query(max_length=320)] = "",
          module: str = "", includePayment: bool = False, includeProject: bool = False,
          actionName: str = "", success: bool | None = None,
          resultCode: int | None = None,
@@ -99,6 +100,10 @@ def page(db: Session = Depends(database), pageNo: Annotated[int, Query(ge=1, le=
     if userEmail.strip():
         predicates.append("strpos(lower(actor),lower(:email)) > 0")
         params["email"] = userEmail.strip()
+    if actor.strip():
+        # Match the identity shown in each event, including saved nicknames before a rename.
+        predicates.append("(strpos(lower(actor),lower(:keyword)) > 0 OR strpos(lower(nickname),lower(:keyword)) > 0)")
+        params["keyword"] = actor.strip()
     if actionName:
         predicates.append("""((module_code='user' AND action=ANY(:user_actions))
             OR (module_code<>'user' AND strpos(action,:action_name)>0))""")

@@ -83,6 +83,9 @@ def test_nickname_history_with_renamed_or_missing_actor(employee):
     assert [r["userNickname"] for r in rows if r["userEmail"] == login["email"]] == ["晚班管理员", "早班管理员"]
     missing = next(r for r in rows if r["userEmail"] == "员工 #999999999")
     assert missing["userNickname"] is None and not missing["nicknameFromProfile"]
+    early = client.get(LOG+"/page", headers=headers, params={"actor": " 早班 "}).json()["data"]
+    assert early == {"total": 1, "list": [r for r in rows if r["userNickname"] == "早班管理员"]}
+    assert client.get(LOG+"/page", headers=headers, params={"actor": "不存在"}).json()["data"]["total"] == 0
 
 
 def test_payment_lifecycle_appears_in_operation_log_without_private_payloads(employee):
@@ -129,6 +132,9 @@ def test_payment_lifecycle_appears_in_operation_log_without_private_payloads(emp
     assert all((row["moduleCode"], row["module"], row["resultCode"], row["target"]) ==
                ("payment", "付款管理", 0, number) for row in history["list"])
     assert page(module="payment", userEmail=finance_login["email"])["total"] == 3
+    assert page(actor=finance_login["email"].upper(), includePayment=True, includeProject=True)["total"] == 3
+    assert page(module="payment", actor="验收", actionName="登记")["total"] == 1
+    assert page(module="payment", actor="%", actionName="登记")["total"] == 0
     assert page(module="payment", actionName="批准")["total"] == 0
     assert page(module="payment", actionName="审核")["total"] == 1
     assert page(module="payment", success=False)["total"] == 0
