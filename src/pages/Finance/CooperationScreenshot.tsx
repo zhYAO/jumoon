@@ -1,7 +1,8 @@
 import { CloudUploadOutlined, ExpandOutlined, UploadOutlined } from '@ant-design/icons';
 import { Button, Image, Spin, message } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { fileBlob, requests, type RequestDetail } from '@/domains/finance/requests';
+import { usePreviewTrigger } from './previewEscape';
 import styles from './paymentForm.less';
 
 export type ScreenshotValue = File | { requestId: number; name: string };
@@ -48,6 +49,8 @@ type ScreenshotProps = {
 export function CooperationScreenshot({ id, value, onChange, disabled }: ScreenshotProps) {
   const input = useRef<HTMLInputElement>(null);
   const [visible, setVisible] = useState(false);
+  const hidePreview = useCallback(() => setVisible(false), []);
+  const { trigger, close } = usePreviewTrigger(visible, hidePreview);
   const [dragging, setDragging] = useState(false);
   const [failedPreview, setFailedPreview] = useState<string>();
   const { image, retry } = useScreenshot(value);
@@ -82,12 +85,12 @@ export function CooperationScreenshot({ id, value, onChange, disabled }: Screens
       {!image ? <Spin size="small" /> : preview && <div className={styles.thumbnail}>
         <Image width={66} height={81} src={preview} alt={value.name}
           onError={() => { setVisible(false); setFailedPreview(preview); }}
-          preview={{ visible, onVisibleChange: setVisible, mask: <ExpandOutlined /> }} />
+          preview={{ visible, onVisibleChange: open => open ? setVisible(true) : close(), mask: <ExpandOutlined /> }} />
       </div>}
       <div>
         <div className={styles.filename}><strong>{value.name}</strong>{editable && <small>PNG、JPG 或 JPEG</small>}</div>
         <div className={styles.links}>
-          {preview && <Button type="link" onClick={() => setVisible(true)}>预览大图</Button>}
+          {preview && <Button ref={trigger} type="link" onClick={() => setVisible(true)}>预览大图</Button>}
           {image?.url && !preview && <span role="alert">{editable ? '截图无法预览，请替换' : '截图无法预览'}</span>}
           {image && !image.url && <Button type="link" onClick={retry}>重新加载截图</Button>}
           {editable && <>

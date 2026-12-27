@@ -1,7 +1,8 @@
 import { Button, Image, message } from 'antd';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { fileBlob, requests, saveFile, type PaymentFilePurpose } from '@/domains/finance/requests';
 import { isApiError } from '@/shared/api/client';
+import { usePreviewTrigger } from './previewEscape';
 import styles from './index.less';
 
 type Props = { id: number; purpose: PaymentFilePurpose; children: ReactNode; size?: 'small' };
@@ -9,17 +10,13 @@ type Props = { id: number; purpose: PaymentFilePurpose; children: ReactNode; siz
 export default function PaymentAttachment({ id, purpose, children, size }: Props) {
   const [loading, setLoading] = useState(false);
   const [preview, setPreview] = useState<{ url: string; name: string }>();
-  const trigger = useRef<HTMLButtonElement>(null);
+  const clearPreview = useCallback(() => setPreview(undefined), []);
+  const { trigger, close: closePreview } = usePreviewTrigger(!!preview, clearPreview);
   const pending = useRef<Promise<unknown>>();
   useEffect(() => () => { pending.current = undefined; }, [id, purpose]);
   useEffect(() => {
     if (preview) return () => URL.revokeObjectURL(preview.url);
   }, [preview]);
-
-  function closePreview() {
-    setPreview(undefined);
-    trigger.current?.focus({ preventScroll: true });
-  }
 
   async function open() {
     if (pending.current) return;
