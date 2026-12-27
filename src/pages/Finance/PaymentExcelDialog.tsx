@@ -46,7 +46,9 @@ export default function PaymentExcelDialog({ mode,filters,project,close,saved }:
     .filter(key => counts[key]).map(key => states[key] + ' ' + counts[key] + ' 行').join('、');
   async function preview() {
     if (!file) return;
-    const result = await paymentExcel.preview(file, mapping, matching === 'creators' ? creators : []);
+    const step = !matching ? 'names' : matching === 'names' ? 'creators' : 'rows';
+    const response = await paymentExcel.preview(file, mapping, matching === 'creators' ? creators : [], step);
+    const result = Array.isArray(response) ? response : response.matches;
     const names = unmatchedNames(result);
     const groups = unmatchedCreators(result);
     if (!matching && (names.projects.size || names.employees.size)) {
@@ -66,7 +68,7 @@ export default function PaymentExcelDialog({ mode,filters,project,close,saved }:
       }
       setMatching(undefined);
     }
-    setRows(result);
+    setRows(Array.isArray(response) ? response : []);
     setPreviewFilter('all');
   }
   function back() {

@@ -13,6 +13,36 @@ const row: ExcelRow = {
 };
 
 describe('付款导入预览', () => {
+  it('旧弹窗仍能按原参数传达人映射并获得逐行预览，新弹窗按步骤请求', () => {
+    const file = { name: '明细.xlsx', content: 'test' };
+    const mapping = { projects: { 旧项目: 8 }, employees: {} };
+    const creators = [{ projectId: 8, source: '达人', target: 9 }];
+    paymentExcel.preview(file, mapping, creators);
+    expect(vi.mocked(apiRequest).mock.calls.at(-1)?.[1]).toMatchObject({
+      params: { step: 'rows' }, data: { ...file, ...mapping, creators },
+    });
+    for (const step of ['names', 'creators'] as const) {
+      paymentExcel.preview(file, mapping, [], step);
+      expect(vi.mocked(apiRequest).mock.calls.at(-1)?.[1]).toMatchObject({
+        params: { step }, data: { ...file, ...mapping, creators: [] },
+      });
+    }
+  });
+
+  it('分组响应和逐行响应的影响行数与上次选择一致', () => {
+    const rows = Array.from({ length: 1372 }, () => ({
+      ...row, unmatchedProject: '旧名称', suggestedProject: 3, unmatchedApplicant: '员工',
+    }));
+    const groups = [{ unmatchedProject: '旧名称', suggestedProject: 3, count: rows.length },
+      { unmatchedApplicant: '员工', count: rows.length }];
+    const options = { projects: [{ value: 3, label: '新项目' }], employees: [] };
+    expect(unmatchedNames(groups)).toEqual(unmatchedNames(rows));
+    expect(previousMatches(groups, options)).toEqual(previousMatches(rows, options));
+    const creator = { project: '新项目', projectId: 3, unmatchedCreator: '原达人', suggestedCreator: 7 };
+    expect(unmatchedCreators([{ ...creator, count: rows.length }]))
+      .toEqual(unmatchedCreators(rows.map(r => ({ ...r, ...creator }))));
+  });
+
   it('在各自的目标项目中合并原名，按项目检查历史匹配，批量添加保留人工选择', () => {
     const a = { ...row, projectId: 15, unmatchedCreator: '原名', suggestedCreator: 13 };
     const b = { ...a, projectId: 16, row: 4 };
@@ -45,6 +75,7 @@ describe('付款导入预览', () => {
 
   it('导出保留筛选条件，不受当前分页范围限制', () => {
     paymentExcel.export({ view: 'all', pageSize: 20, pageNo: 3, currency: 'USD' });
+    expect(vi.mocked(apiRequest).mock.calls.at(-1)?.[1]?.download).toBe(true);
     expect(vi.mocked(apiRequest).mock.calls.at(-1)?.[1]?.params).toEqual({ view: 'all', currency: 'USD' });
   });
 

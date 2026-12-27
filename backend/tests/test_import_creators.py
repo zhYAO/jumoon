@@ -1,5 +1,6 @@
 """Payment imports must respect active project membership through confirmation."""
-from sqlalchemy import text
+from fastapi import HTTPException
+from sqlalchemy import event, text
 
 from app.payment_workbook import workbook
 from app.project_creators import project_names
@@ -16,6 +17,38 @@ def post(client, headers, data, action="preview", status=200):
     response = client.post(PATH + action, headers=headers, json=data)
     assert response.status_code == status, response.text
     return response.json()["data"]
+
+
+def test_picker_previews_group_only_unresolved_names_then_fall_back_to_complete_rows(employee):
+    client, db, uid, login = employee
+    role(db, uid, "manager")
+    actor = auth(client, login)
+    a = payment_project(db, uid, "春季", ("甲",))
+    b = payment_project(db, uid, "秋季", ("乙",))
+    file = workbook("分步匹配", [ROW, {**ROW, "amount": 20}, {**ROW, "project": "秋季"}])
+    names = post(client, actor, file, "preview?step=names")
+    assert names == {"matches": [{"unmatchedProject": "原表项目", "count": 2},
+                                 {"unmatchedApplicant": "原员工", "count": 3}]}
+    partial = {**file, "employees": {"原员工": uid}}
+    assert post(client, actor, partial, "preview?step=creators") == {"matches": [
+        {"projectId": b, "project": "秋季", "unmatchedCreator": "历史达人", "count": 1}]}
+    mapped = {**partial, "projects": {"原表项目": a}}
+    for step in ("names", "creators"):
+        assert post(client, actor, mapped, "preview?step=" + step) == {"matches": [
+            {"projectId": a, "project": "春季", "unmatchedCreator": "历史达人", "count": 2},
+            {"projectId": b, "project": "秋季", "unmatchedCreator": "历史达人", "count": 1}]}
+    assert post(client, actor, mapped, "preview?step=rows") == post(client, actor, mapped)
+    selected = {**mapped, "creators": [choice(a, "历史达人", "add"), choice(b, "历史达人", "add")]}
+    full = post(client, actor, selected)
+    assert post(client, actor, selected, "preview?step=names") == full
+    assert not db.scalar(text("SELECT count(*) FROM finance_import_match"))
+    assert post(client, actor, {**selected, "rows": [2, 3, 4]}, "confirm") == full
+    # A repeat with the same mappings must not prompt the user about skipped rows.
+    assert [r["outcome"] for r in post(client, actor, mapped, "preview?step=names")] == ["skip"] * 3
+    next_file = workbook("后续", [{**ROW, "amount": 15}])
+    assert post(client, actor, next_file, "preview?step=names") == {"matches": [
+        {"unmatchedProject": "原表项目", "suggestedProject": a, "count": 1},
+        {"unmatchedApplicant": "原员工", "suggestedApplicant": uid, "count": 1}]}
 
 
 def test_aliases_are_scoped_by_project_and_importer_and_do_not_replace_separate_payees(employee):
@@ -49,6 +82,8 @@ def test_aliases_are_scoped_by_project_and_importer_and_do_not_replace_separate_
         ("甲", "收款乙"), ("乙", "乙")]
     next_file = workbook("下一批", [{**r, "amount": 200} for r in rows])
     assert [r["suggestedCreator"] for r in post(client, finance, next_file)] == [first, third]
+    compact = post(client, finance, next_file, "preview?step=creators")["matches"]
+    assert [r["suggestedCreator"] for r in compact] == [first, third]
     assert all("suggestedCreator" not in r for r in post(client, manager, next_file))
     changed = {**next_file, "rows": [2], "creators": [choice(a, "历史达人", second)]}
     assert post(client, finance, changed, "confirm")[0]["creatorName"] == "甲二"
@@ -119,6 +154,40 @@ def test_invalid_membership_aborts_whole_confirmation_and_rejects_stale_choices(
     for table in ("finance_request", "finance_paid_payment", "finance_import_match"):
         assert not db.scalar(text(f"SELECT count(*) FROM {table}"))
     assert not project_names(db, pid)
+
+
+def test_late_batch_failure_rolls_back_the_whole_file_then_retry_preserves_order(employee):
+    client, db, uid, login = employee
+    role(db, uid, "manager")
+    actor = auth(client, login)
+    pid = payment_project(db, uid, "批量导入", ())
+    rows = [{**ROW, "amount": n, "state": "paid" if n % 2 else "pending"} for n in range(1, 206)]
+    payload = {**workbook("跨批次", rows), "rows": list(range(2, 207)),
+               "projects": {"原表项目": pid}, "employees": {"原员工": uid}, "creators": [choice(pid, "历史达人", "add")]}
+    batches = []
+
+    def stop_second_batch(conn, cursor, statement, params, context, many):
+        if many and "INSERT INTO finance_request(" in statement:
+            batches.append(len(params))
+            if len(batches) == 2:
+                raise HTTPException(409, "模拟后续批次中断")
+
+    event.listen(db, "after_cursor_execute", stop_second_batch)
+    try:
+        post(client, actor, payload, "confirm", 409)
+    finally:
+        event.remove(db, "after_cursor_execute", stop_second_batch)
+    assert batches == [200, 5]
+    for table in ("finance_request", "finance_request_event", "finance_paid_payment", "finance_import_match"):
+        assert db.scalar(text(f"SELECT count(*) FROM {table}")) == 0
+    assert not project_names(db, pid)
+    confirmed = post(client, actor, payload, "confirm")
+    assert [r["outcome"] for r in confirmed] == [r["state"] for r in rows]
+    assert list(db.scalars(text("SELECT amount FROM finance_request ORDER BY id"))) == list(range(1, 206))
+    assert list(db.scalars(text("SELECT amount FROM finance_paid_payment ORDER BY id"))) == list(range(1, 206, 2))
+    assert db.scalar(text("SELECT count(*) FROM finance_request_event WHERE action='导入付款明细表'")) == len(rows)
+    assert project_names(db, pid) == ["历史达人"]
+    assert all(r["outcome"] == "skip" for r in post(client, actor, payload, "confirm"))
 
 
 def test_payment_lists_default_to_ten_and_use_requested_offset(employee):

@@ -30,6 +30,20 @@ function render(currency: string, groups: CurrencySummary[], projectId: number |
 }
 
 describe('财务看板的筛选结果', () => {
+  it('收款总额按筛选顺序展示，和服务端分组返回顺序无关', () => {
+    function permutations(codes: string[]): string[][] {
+      if (codes.length < 2) return [codes];
+      return codes.flatMap(code => permutations(codes.filter(c => c !== code)).map(tail => [code, ...tail]));
+    }
+    const groups = ['CAD', 'CNY', 'EUR', 'JPY', 'USD'].map(currency => ({ ...aud, currency }));
+    for (const codes of permutations(groups.map(g => g.currency))) {
+      const html = render('all', groups, 'all', codes);
+      const totals = html.split('aria-label="付款汇总"')[1].split('</section>')[0];
+      expect(Array.from(totals.matchAll(/([A-Z]{3})<\/dt>/g), m => m[1]))
+        .toEqual(['CNY', 'USD', 'EUR', ...codes.filter(c => c === 'CAD' || c === 'JPY')]);
+    }
+  });
+
   it('每种支持的付款币种都有独立的旗帜和柱形图颜色', () => {
     const html = render('all', currencies.map(currency => ({ ...aud, currency })));
     const summary = html.split('aria-label="付款汇总"')[1].split('</section>')[0];

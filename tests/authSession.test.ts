@@ -16,6 +16,7 @@ vi.mock('antd', () => ({
   message: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
 
+import { fileBlob, type DownloadFile } from '@/domains/finance/requests';
 import { apiRequest, isApiError } from '@/shared/api/client';
 import { clearTokens, getAccessToken, setSession, takeLogoutReason } from '@/shared/utils/storage';
 
@@ -35,6 +36,39 @@ beforeEach(() => {
   request.mockReset();
   historyReplace.mockReset();
   setSession({ accessToken: 'old-access', sessionId: 'test-session', expiresTime: '' });
+});
+
+describe('apiRequest 文件下载', () => {
+  const json = (value: unknown) => new Blob([JSON.stringify(value)], { type: 'application/json' });
+  const file = { data: new Blob(['PDF'], { type: 'application/pdf' }),
+    headers: { 'content-disposition': "attachment; filename*=UTF-8''" + encodeURIComponent("凭证 100%.pdf") } };
+
+  it('下载遇到 401 时续期一次，重试仍按二进制返回原文件名和内容', async () => {
+    request.mockRejectedValueOnce({ response: { status: 401, data: json(errBody(401, '过期')) } }).mockResolvedValueOnce(file);
+    const refresh = mockRefreshResponse(okBody({ accessToken: 'new-access', sessionId: 'test-session' }));
+    const result = await apiRequest<DownloadFile>(URL, { download: true, params: { view: 'all' } });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(2);
+    for (const [, options] of request.mock.calls) {
+      expect(options).toMatchObject({ params: { binary: true, view: 'all' }, responseType: 'blob', getResponse: true });
+    }
+    expect([result.name, result.type, await fileBlob(result).text()]).toEqual(['凭证 100%.pdf', 'application/pdf', 'PDF']);
+  });
+
+  it('读取旧版文件，禁止将错误页面当成附件', async () => {
+    request.mockResolvedValueOnce({ data: json(okBody({ name: '旧版.png', type: 'image/png', content: btoa('old') })), headers: {} });
+    const old = await apiRequest<DownloadFile>(URL, { download: true });
+    expect([old.name, old.type, await fileBlob(old).text()]).toEqual(['旧版.png', 'image/png', 'old']);
+    request.mockResolvedValueOnce({ data: new Blob(['<html>']), headers: {} });
+    await expect(apiRequest<DownloadFile>(URL, { download: true })).rejects.toThrow('接口响应异常');
+  });
+
+  it.each([403, 404, 429])('保留 %i 文件错误提示，不重试也不退出', async status => {
+    request.mockRejectedValueOnce({ response: { status, data: json(errBody(status, '文件不可用')) } });
+    await expect(apiRequest<DownloadFile>(URL, { download: true })).rejects.toMatchObject({ code: status, message: '文件不可用' });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(historyReplace).not.toHaveBeenCalled();
+  });
 });
 
 describe('apiRequest', () => {

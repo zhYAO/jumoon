@@ -2,6 +2,7 @@
 import json
 import os
 from datetime import date, datetime
+from itertools import batched
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
@@ -10,13 +11,14 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import database
+from app.downloads import download_response
 from app.finance import PAID_KEYWORD_MATCH, PAID_KEYWORD_MAX_LENGTH, PROJECT, SCOPE
 from app.iam.auth import same_origin
 from app.iam.permissions import authorized_employee, employee_access, has_permission
 from app.payment_import import DESTINATION, matching_numbers, preview_row, validate, value
 from app.payment_matches import CreatorChoice, ImportCreators, ImportDirectory, project_members
-from app.payment_requests import REVIEW, SOURCE, new_request, record, settle
-from app.payment_workbook import SHEET_NAME, WorkbookFile, rows_from_upload, workbook
+from app.payment_requests import INSERT_PAID, INSERT_REQUEST, LABELS, REVIEW, SNAPSHOT, SOURCE
+from app.payment_workbook import MIME, SHEET_NAME, WorkbookFile, rows_from_upload, workbook_bytes
 
 router = APIRouter(prefix="/admin-api/finance/excel")
 IMPORT = "finance:request:import"
@@ -34,9 +36,9 @@ def response(value):
 
 
 @router.get("/template")
-def template(request:Request,db:Session=Depends(database)):
+def template(request:Request,db:Session=Depends(database),binary:bool=False):
     employee_access(request,db,IMPORT)
-    return response(workbook("付款明细表模板",[]))
+    return download_response("付款明细表模板.xlsx", MIME, workbook_bytes([]), binary=binary)
 
 
 def export_row(row):
@@ -66,7 +68,7 @@ def export_row(row):
 @router.get("/export")
 def export(request:Request,view:Literal["mine","queue","all","paid"],projectId:PROJECT=None,currency:str="",
            state:str="",method:str="",keyword:Annotated[str,Query(max_length=160)]="",paidOn:date|None=None,
-           db:Session=Depends(database)):
+           db:Session=Depends(database),binary:bool=False):
     actor,info=authorized_employee(request,db,EXPORT)
     review=has_permission(info,REVIEW)
     if view=="queue" and not review:
@@ -114,7 +116,8 @@ def export(request:Request,view:Literal["mine","queue","all","paid"],projectId:P
             AND e.action IN ('撤回','退回补充') ORDER BY e.id DESC LIMIT 1) AS "lastActionAt" """ + SOURCE + """
         LEFT JOIN finance_paid_payment paid ON paid.application_no=r.application_no WHERE """
     rows=db.execute(text(SCOPE+sql+" AND ".join(conditions)+" ORDER BY r.id DESC"),params).mappings()
-    return response(workbook("付款明细表", (export_row(row) for row in rows)))
+    content = workbook_bytes(export_row(row) for row in rows)
+    return download_response("付款明细表.xlsx", MIME, content, binary=binary)
 
 
 class ImportFile(WorkbookFile):
@@ -151,7 +154,55 @@ def creator_options(project_ids: Annotated[list[PositiveInt], Body(min_length=1,
     return response({"projects": choices, "canAdd": has_permission(info, "project:create")})
 
 
-def process(db, actor, file, selected=None, *, can_add=False):
+def matching_preview(rows, step):
+    """Return only the next picker's data. Final previews and legacy clients get every row."""
+    if step == "rows":
+        return rows
+    groups = {}
+    if step == "names":
+        for row in rows:
+            for kind in ("Project", "Applicant"):
+                field = "unmatched" + kind
+                if name := row.get(field):
+                    group = groups.setdefault((field, name), {field: name, "count": 0})
+                    group["count"] += 1
+                    suggestion = "suggested" + kind
+                    if suggestion in row:
+                        group[suggestion] = row[suggestion]
+    if not groups:
+        for row in rows:
+            if name := row.get("unmatchedCreator"):
+                key = (row["projectId"], name)
+                if key not in groups:
+                    groups[key] = {k: row[k] for k in ("projectId", "project", "unmatchedCreator", "suggestedCreator")
+                                   if k in row}
+                    groups[key]["count"] = 0
+                groups[key]["count"] += 1
+    return {"matches": list(groups.values())} if groups else rows
+
+
+def write_import(db, actor, filename, payments):
+    # RETURNING ties the event and settlement to the exact inserted row. Keep source
+    # order and a single transaction, but pipeline bounded batches via executemany.
+    statement = text(f"""
+        WITH inserted AS ({INSERT_REQUEST} RETURNING *),
+        recorded AS (
+            INSERT INTO finance_request_event(request_id, actor_id, action, note, snapshot)
+            SELECT r.id, :actor, :action, :filename, {SNAPSHOT} || CAST(:extra AS jsonb)
+            FROM inserted r JOIN finance_project p ON p.id=r.project_id
+        )
+        {INSERT_PAID} FROM inserted WHERE state='paid'
+    """)
+    for batch in batched(payments, 200):
+        db.execute(statement, [
+            {**item.fields, "number": item.number, "applicant": item.applicant, "state": item.state,
+             "actor": actor, "action": LABELS["import"], "filename": filename, "paid": item.paid,
+             "extra": json.dumps({"workbook": item.metadata}) if item.metadata else "{}"}
+            for item in batch
+        ])
+
+
+def process(db, actor, file, selected=None, *, can_add=False, step="rows"):
     if not can_add and any(c.target == "add" for c in file.creators):
         raise HTTPException(403, "没有为项目添加达人的权限，请选择项目内已有达人")
     sheet, source = rows_from_upload(file)
@@ -186,6 +237,7 @@ def process(db, actor, file, selected=None, *, can_add=False):
                               {"numbers": numbers}))
     matching = matching_numbers(db, candidates.values()) if current else set()
     creators = ImportCreators(db, directory, {item.fields["projectId"] for item in candidates.values()})
+    accepted = []
     for row, (_, fields, _) in zip(output, source, strict=True):
         n = row["row"]
         item = candidates.get(n)
@@ -211,25 +263,23 @@ def process(db, actor, file, selected=None, *, can_add=False):
             if current:
                 matching.add(item.signature)
             if selected is not None:
-                rid = new_request(db, item.fields, item.applicant, number, item.state)
-                metadata = json.dumps({"workbook": item.metadata}) if item.metadata else None
-                record(db, rid, actor, "import", note=file.name, snapshot_extra=metadata)
-                if item.paid:
-                    settle(db, rid, actor, item.paid)
+                accepted.append(item)
                 directory.remember(fields)
                 creators.remember(row)
             row.update(outcome=item.state, reason=DESTINATION[item.state])
     if selected is not None:
+        write_import(db, actor, file.name, accepted)
         creators.save(db)
         directory.save(db)
         db.commit()
-    return response(output)
+    return response(matching_preview(output, step))
 
 
 @router.post("/preview", dependencies=[Depends(same_origin)])
-def preview(file: ImportFile, request: Request, db: Session = Depends(database)):
+def preview(file: ImportFile, request: Request, db: Session = Depends(database),
+            step: Literal["names", "creators", "rows"] = "rows"):
     actor, info = authorized_employee(request, db, IMPORT)
-    return process(db, actor.id, file, can_add=has_permission(info, "project:create"))
+    return process(db, actor.id, file, can_add=has_permission(info, "project:create"), step=step)
 
 
 @router.post("/confirm", dependencies=[Depends(same_origin)])

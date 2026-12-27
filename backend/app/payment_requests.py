@@ -1,5 +1,4 @@
 """Project payment lifecycle. A request lock serializes review, withdrawal and settlement."""
-import base64
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -8,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import database
+from app.downloads import download_response
 from app.finance import PAYMENT_PAGE_SIZE
 from app.iam.auth import same_origin
 from app.iam.permissions import authorized_employee, can_delete_payment, employee_access, has_permission
@@ -26,7 +26,8 @@ COLUMNS = """r.id,r.application_no AS "applicationNo",r.project_id AS "projectId
     coalesce(r.payee_name,r.creator_name) AS "payeeName", r.cooperation_date AS "cooperationDate",
     r.cooperation_completed_date AS "cooperationCompletedDate",
     r.amount::text AS amount,r.currency,r.method,r.state,r.version,r.created_at AS "createdAt" """
-SOURCE = " FROM finance_request r JOIN finance_project p ON p.id=r.project_id JOIN iam_user u ON u.id=r.applicant_id "
+DIRECTORY = " JOIN finance_project p ON p.id=r.project_id JOIN iam_user u ON u.id=r.applicant_id "
+SOURCE = " FROM finance_request r" + DIRECTORY
 
 
 @router.get("/page")
@@ -55,12 +56,23 @@ def page(request: Request, view: Literal["mine","queue","all"]="mine", projectId
         params["q"]=keyword.strip()
     params.update(size=pageSize, offset=(pageNo-1)*pageSize)
     where = " WHERE " + " AND ".join(conditions)
-    rows=db.execute(text("WITH filtered AS (SELECT "+COLUMNS+SOURCE+where+"""),
-        page AS (SELECT * FROM filtered ORDER BY id DESC LIMIT :size OFFSET :offset)
+    if "q" in params:
+        # Nickname search needs the user join. Evaluate it only once for count and page.
+        filtered = "filtered AS (SELECT " + COLUMNS + SOURCE + where + "),"
+        count_from = "FROM filtered"
+        page_sql = "SELECT * FROM filtered ORDER BY id DESC LIMIT :size OFFSET :offset"
+    else:
+        # Both directory references are NOT NULL foreign keys. Page before joining,
+        # keeping the count and rows on the same PostgreSQL snapshot.
+        filtered = ""
+        count_from = "FROM finance_request r" + where
+        page_sql = ("SELECT " + COLUMNS + "FROM (SELECT r.* " + count_from +
+                    " ORDER BY r.id DESC LIMIT :size OFFSET :offset) r" + DIRECTORY)
+    rows=db.execute(text(f"""WITH {filtered} page AS ({page_sql})
         SELECT totals.total,page.*,
             (SELECT e.created_at FROM finance_request_event e WHERE e.request_id=page.id
              AND e.action='修改并重提' ORDER BY e.id DESC LIMIT 1) AS "resubmittedAt"
-        FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page ON true
+        FROM (SELECT count(*) AS total {count_from}) totals LEFT JOIN page ON true
         ORDER BY page.id DESC"""),params).mappings().all()
     projects=db.execute(text("SELECT id,name FROM finance_project WHERE deleted_at IS NULL ORDER BY name,id")).mappings().all()
     items = [dict(r) for r in rows if r.id is not None]
@@ -98,14 +110,14 @@ def detail(rid:int,request:Request,db:Session=Depends(database)):
 
 
 @router.get("/{rid:int}/file/{purpose}")
-def download(rid:int,purpose:Literal["receipt","cooperation"],request:Request,db:Session=Depends(database)):
+def download(rid:int,purpose:Literal["receipt","cooperation"],request:Request,db:Session=Depends(database),binary:bool=False):
     employee_access(request, db, "finance:paid:query")
     f=db.execute(text("""SELECT f.filename,f.media_type,f.content FROM finance_request_file f
                        JOIN finance_request r ON r.id=f.request_id
                        WHERE r.id=:id AND r.deleted_at IS NULL AND f.purpose=:purpose"""),{"id":rid,"purpose":purpose}).one_or_none()
     if not f:
         raise HTTPException(404,"附件不存在")
-    return {"code":0,"data":{"name":f.filename,"type":f.media_type,"content":base64.b64encode(f.content).decode()},"msg":""}
+    return download_response(f.filename, f.media_type, f.content, binary=binary)
 
 
 def store_file(db,rid,purpose,file: FileData | None):
@@ -132,14 +144,17 @@ def payment_values(db, data: PaymentFields, rid: int | None = None):
     return data.model_dump(exclude={"attachment","requestId"})
 
 
-def new_request(db,fields,applicant,number,state="pending"):
-    return db.scalar(text("""INSERT INTO finance_request(application_no,project_id,applicant_id,creator_name,amount,
+INSERT_REQUEST = """INSERT INTO finance_request(application_no,project_id,applicant_id,creator_name,amount,
         currency,method,payee_info,country,urgent,cooperation_month,remark,state,
         payee_name,cooperation_date,cooperation_completed_date,created_at)
         VALUES (:number,:projectId,:applicant,:creatorName,:amount,:currency,:method,:payeeInfo,:country,:urgent,
                 :cooperationMonth,:remark,:state,:payeeName,:cooperationDate,:cooperationCompletedDate,
-                coalesce(:createdAt,now()))
-        RETURNING id"""),{"cooperationMonth":"","createdAt":None,"number":number,"applicant":applicant,"state":state,**fields})
+                coalesce(:createdAt,now()))"""
+
+
+def new_request(db,fields,applicant,number,state="pending"):
+    return db.scalar(text(INSERT_REQUEST + " RETURNING id"),
+                     {"cooperationMonth":"","createdAt":None,"number":number,"applicant":applicant,"state":state,**fields})
 
 
 def previous_result(db,actor,key,fingerprint,rid=None):
@@ -192,10 +207,13 @@ def create(data:NewPayment,request:Request,db:Session=Depends(database)):
     return {"code":0,"data":rid,"msg":""}
 
 
-def settle(db,rid,actor,paid_at):
-    db.execute(text("""INSERT INTO finance_paid_payment(application_no,project_id,creator_name,applicant_id,
+INSERT_PAID = """INSERT INTO finance_paid_payment(application_no,project_id,creator_name,applicant_id,
          recorded_by,currency,amount,method,paid_at) SELECT application_no,project_id,creator_name,applicant_id,
-         :actor,currency,amount,method,:paid FROM finance_request WHERE id=:id"""),{"id":rid,"actor":actor,"paid":paid_at})
+         :actor,currency,amount,method,:paid """
+
+
+def settle(db,rid,actor,paid_at):
+    db.execute(text(INSERT_PAID + "FROM finance_request WHERE id=:id"), {"id":rid,"actor":actor,"paid":paid_at})
 
 
 @router.put("/{rid:int}/action",dependencies=[Depends(same_origin)])

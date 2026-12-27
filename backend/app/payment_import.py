@@ -102,7 +102,9 @@ def validate(fields, project, applicant, current):
     urgency = value(fields, "urgent")
     if urgency not in ("", "正常", "加急"):
         raise ValueError("请核对加急 / 正常")
-    info = value(fields, "payeeInfo")
+    # K may end with the separator itself when a historical recipient has no details.
+    raw_info = fields.get("payeeInfo")
+    info = "" if raw_info is None else str(raw_info).lstrip()
     creator = value(fields, "creatorName")
     payee = value(fields, "payeeName")
     if current:
@@ -111,7 +113,7 @@ def validate(fields, project, applicant, current):
         if info.startswith("收款人：") and "\n" in info:
             first, info = info.split("\n", 1)
             payee = first.removeprefix("收款人：").strip()
-            info = info.strip()
+    info = info.strip()
     method = value(fields, "method")
     try:
         payment = WorkbookPayment(

@@ -4,6 +4,7 @@
 !.npmrc
 !tsconfig.json
 !config/
+!scripts/precompress.mjs
 !src/
 !public/
 !backend/

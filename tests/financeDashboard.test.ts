@@ -20,8 +20,8 @@ describe('财务看板', () => {
     ]);
   });
 
-  it.each([0, 1, 9, 10, 11, 20, 21, 38, 48, 120])('%i 个月从最近时段起可跳转，各时段连续无重叠', count => {
-    const months = monthRange(['2017-01', '2026-12']).slice(0, count);
+  it.each(Array.from({ length: 122 }, (_, i) => i))('%i 个月从最近时段起可跳转，各时段连续无重叠', count => {
+    const months = monthRange(['2016-12', '2026-12']).slice(0, count);
     const pages = monthPages(months);
     expect(pages).toHaveLength(Math.ceil(count / 10));
     expect(pages.map(p => p.value)).toEqual(Array.from({ length: pages.length }, (_, i) => pages.length - i));

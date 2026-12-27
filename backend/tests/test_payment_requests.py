@@ -88,6 +88,13 @@ def test_large_payment_attachment_roundtrip(employee):
     downloaded = client.get(link, headers=headers)
     assert downloaded.status_code == 200
     assert downloaded.json()["data"]["content"] == content
+    raw = client.get(link + "?binary=true", headers=headers)
+    assert raw.content == b64decode(content)
+    assert raw.headers["content-type"] == "image/png"
+    assert raw.headers["content-disposition"] == "attachment; filename*=UTF-8''invoice.png"
+    assert raw.headers["cache-control"] == "no-store"
+    assert raw.headers["x-content-type-options"] == "nosniff"
+    assert client.get(link + "?binary=true").status_code == 401
 
 
 def test_payment_lifecycle_shared_review_revisions_and_settlement(employee):
@@ -161,9 +168,12 @@ def test_payment_lifecycle_shared_review_revisions_and_settlement(employee):
     assert detail["state"] == "paid" and detail["paidAt"] and detail["payeeInfo"] == body["payeeInfo"]
     assert client.get(item,headers=outsider).json()["data"] == detail
     assert client.get(item+"/file/receipt",headers=outsider).json()["data"] == {**payment["receipt"], "type": "application/pdf"}
+    pdf = client.get(item + "/file/receipt?binary=true", headers=outsider)
+    assert pdf.headers["content-type"] == "application/pdf"
+    assert pdf.content == b64decode(payment["receipt"]["content"])
     db.execute(text("""DELETE FROM iam_role_menu WHERE role_id=(SELECT id FROM iam_role WHERE code='operator')
                        AND menu_id=(SELECT id FROM iam_menu WHERE permission='finance:paid:query')"""))
-    for url in (PATH+"/page?view=all", PAID, item, item+"/file/receipt"):
+    for url in (PATH+"/page?view=all", PAID, item, item+"/file/receipt", item+"/file/receipt?binary=true"):
         assert client.get(url, headers=outsider).status_code == 403
     assert "payeeInfo" not in page["list"][0]
     assert all("payeeInfo" not in h["snapshot"] for h in detail["history"] if h["snapshot"])

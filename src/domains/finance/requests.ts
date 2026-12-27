@@ -8,6 +8,7 @@ export type ProjectOption = { id: number; name: string };
 export type View = 'mine' | 'queue' | 'all';
 export type Filters = { view: View; projectId?: number; method?: string; state?: PaymentState; keyword?: string; pageNo: number; pageSize: number };
 export type Attachment = { name: string; content: string };
+export type DownloadFile = File | (Attachment & { type: string });
 export type PaymentFilePurpose = 'cooperation' | 'receipt';
 export type Cooperation = {
   creatorName: string;
@@ -45,8 +46,8 @@ export const requests = {
   detail: (id: number) => apiRequest<RequestDetail>(path + '/' + id, { skipErrorToast: true }),
   create: (data: PaymentFields, requestId: string) => apiRequest<number>(path + '/create', { method: 'POST', data: { ...data, requestId }, timeout: 0, skipErrorToast: true }),
   act: (id: number, data: ActionBody, requestId: string) => apiRequest<number>(path + '/' + id + '/action', { method: 'PUT', data: { ...data, requestId }, timeout: 0, skipErrorToast: true }),
-  file: (id: number, purpose: PaymentFilePurpose) => apiRequest<Attachment & { type: string }>(
-    path + '/' + id + '/file/' + purpose, { timeout: 0, skipErrorToast: true },
+  file: (id: number, purpose: PaymentFilePurpose) => apiRequest<DownloadFile>(
+    path + '/' + id + '/file/' + purpose, { download: true, timeout: 0, skipErrorToast: true },
   ),
 };
 
@@ -58,7 +59,8 @@ export function readFile(file: File): Promise<Attachment> {
     reader.readAsDataURL(file);
   });
 }
-export function fileBlob(file: Attachment & { type: string }) {
+export function fileBlob(file: DownloadFile) {
+  if (file instanceof Blob) return file;
   const parts: BlobPart[] = [];
   // Decode on Base64 boundaries to avoid expanding the entire file into a JS string and array.
   const blockSize = 64 * 1024;
@@ -71,7 +73,7 @@ export function fileBlob(file: Attachment & { type: string }) {
   return new Blob(parts, { type: file.type });
 }
 
-export function saveFile(file: Attachment & { type: string }) {
+export function saveFile(file: DownloadFile) {
   const url = URL.createObjectURL(fileBlob(file));
   const link = document.createElement('a');
   link.href = url;
