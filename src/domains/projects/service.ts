@@ -3,7 +3,14 @@ import type { PageQuery, PageResult } from '@/shared/api/types';
 
 export type ProjectMember = { membershipId: number; name: string; otherProjects: string[] };
 export type CreatorMatch = { name: string; projects: string[] };
-export type Project = { canDelete: boolean; id: number; name: string; code: string; creators: ProjectMember[] };
+export type Project = {
+  id: number;
+  name: string;
+  code: string;
+  creators: ProjectMember[];
+  paymentCount: number;
+  canDelete: boolean;
+};
 const base = '/admin-api/project';
 
 export const projectService = {

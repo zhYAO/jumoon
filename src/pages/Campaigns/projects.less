@@ -53,7 +53,14 @@
   .actions {
     white-space: nowrap;
     button { padding-inline: 0; }
-    > span { display: inline-block; height: 15px; margin: 0 18px; border-left: 1px solid var(--jumoon-line); vertical-align: middle; }
+    .divider { display: inline-block; height: 15px; margin: 0 18px; border-left: 1px solid var(--jumoon-line); vertical-align: middle; }
+    .disabledDelete {
+      display: inline-block;
+      border-radius: 6px;
+      cursor: not-allowed;
+      &:focus-visible { outline: 2px solid var(--jumoon-focus); outline-offset: 2px; }
+      button:disabled { pointer-events: none; color: var(--jumoon-placeholder); }
+    }
   }
   > tbody > tr > td.expansion {
     padding: 14px 45px 14px var(--detail-inset);
@@ -79,6 +86,18 @@
     tbody th { font-size: 15px; font-weight: 500; }
     tbody td, tbody th { padding-block: 2px; height: 49px; border-top: 1px solid var(--jumoon-rule); }
     button { font-size: 14px; }
+  }
+}
+
+.deleteTip {
+  max-width: min(360px, calc(100vw - 24px));
+  pointer-events: none;
+  :global(.ant-tooltip-inner) {
+    min-height: 0;
+    padding: 8px 12px;
+    font-size: 13px;
+    line-height: 20px;
+    text-wrap: balance;
   }
 }
 
