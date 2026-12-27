@@ -25,8 +25,10 @@ async function readMembers(id?: number) {
   return { id, names: id ? await requests.projectCreators(id) : [] };
 }
 
-export default function PaymentForm({ projects, detail, submit, disabled }: {
+export default function PaymentForm({ projects, detail, submit, disabled, onEdit, onCalendarChange }: {
   projects: ProjectOption[]; detail?: RequestDetail; submit: (values: FormFields) => void; disabled: boolean;
+  onEdit: () => void;
+  onCalendarChange: (open: boolean) => void;
 }) {
   const [form] = Form.useForm<FormFields>();
   const methodMenu = useShortSelect();
@@ -60,6 +62,7 @@ export default function PaymentForm({ projects, detail, submit, disabled }: {
     className={styles.form} scrollToFirstError={{ block: 'center' }}
     initialValues={detail ? { ...detail, payeeInfo: detail.payeeInfo ?? '', attachment: screenshot } : { urgent: false }}
     onValuesChange={changes => {
+      onEdit();
       const reset = paymentDependents(changes);
       if (reset) form.setFieldsValue(reset);
     }}>
@@ -102,14 +105,14 @@ export default function PaymentForm({ projects, detail, submit, disabled }: {
       extra={detail?.cooperationMonth
         ? '原合作月份 ' + detail.cooperationMonth + (previous && !cooperationDate ? '' : '（仅保留在处理记录中）')
         : undefined}>
-      <BeijingDatePicker format="YYYY-MM-DD" placeholder="选择日期" onKeyDown={confirmDate} />
+      <BeijingDatePicker format="YYYY-MM-DD" placeholder="选择日期" onKeyDown={confirmDate} onOpenChange={onCalendarChange} />
     </Form.Item>
     <Form.Item name="cooperationCompletedDate" label="合作完成日期" {...dayField} dependencies={['cooperationDate']}
       rules={[({ getFieldValue }) => ({ validator: async (_, end) => {
         const start = getFieldValue('cooperationDate');
         if (start && end && end < start) throw new Error('合作完成日期不能早于合作日期');
       } })]}>
-      <BeijingDatePicker format="YYYY-MM-DD" placeholder="选择日期" onKeyDown={confirmDate} />
+      <BeijingDatePicker format="YYYY-MM-DD" placeholder="选择日期" onKeyDown={confirmDate} onOpenChange={onCalendarChange} />
     </Form.Item>
     <Form.Item name="payeeInfo" label="收款信息" className={styles.wide}
       rules={[{ required: true, whitespace: true, message: '请填写收款信息' }]}>

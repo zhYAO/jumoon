@@ -20,8 +20,10 @@ function Editor({ mode, detail, projects, close, saved, stale }: Props & { detai
   const [reason,setReason] = useState('');
   const [returning,setReturning] = useState(false);
   const [paidAt,setPaidAt] = useState<Dayjs | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [receipt,setReceipt] = useState<File>();
   const [error,setError] = useState('');
+  const clearError = () => setError('');
   const [busy,setBusy] = useState(false);
   const running = useRef(false);
   const operation = useRef({ signature:'', key:'' });
@@ -58,10 +60,11 @@ function Editor({ mode, detail, projects, close, saved, stale }: Props & { detai
   if (mode === 'create' || mode === 'resubmit' || mode === 'detail') {
     const editing = mode !== 'detail';
     return <Drawer open rootClassName={editing ? styles.formDrawer : styles.detailDrawer} width={editing ? 654 : 700}
-      title={editing ? title : <>{title}<small>{detail?.applicationNo} · {detail?.project}</small></>} onClose={close} closable={!busy} keyboard={!busy} maskClosable={!busy}
+      title={editing ? title : <>{title}<small>{detail?.applicationNo} · {detail?.project}</small></>} onClose={close} closable={!busy} keyboard={!busy && !calendarOpen} maskClosable={!busy}
       footer={<>{errorView}<Space size={12} style={{ display:'flex',justifyContent:'flex-end' }}>{cancel}{editing &&
         <Button type="primary" form="payment-form" htmlType="submit" loading={busy}>{busy ? '正在提交…' : mode === 'create' ? '提交申请' : '重新提交'}</Button>}</Space></>}>
-      {editing ? <PaymentForm projects={projects} detail={detail} disabled={busy} submit={submit} /> : detail && <PaymentRecord detail={detail} full />}
+      {editing ? <PaymentForm projects={projects} detail={detail} disabled={busy} submit={submit}
+        onEdit={clearError} onCalendarChange={setCalendarOpen} /> : detail && <PaymentRecord detail={detail} full />}
       {detail && <PaymentHistory detail={detail} />}
     </Drawer>;
   }
@@ -69,25 +72,26 @@ function Editor({ mode, detail, projects, close, saved, stale }: Props & { detai
   const { version } = detail;
   const approve = () => mutate(() => requests.act(detail.id,{ action:'approve',version },key('approve')));
   return <Modal open centered className={styles.paymentAction} width={mode === 'pay' ? 652 : 672} title={<>{title}<small>{detail.applicationNo} · {detail.project}</small></>} onCancel={close} closable={!busy}
-    keyboard={!busy} maskClosable={!busy} footer={<Space wrap size={12}>{cancel}
+    keyboard={!busy && !calendarOpen} maskClosable={!busy} footer={<Space wrap size={12}>{cancel}
       {mode === 'review' && (returning ? <Button type="primary" disabled={!reason.trim()} loading={busy}
         onClick={() => mutate(async () => act({ action:'return',version,reason }))}>确认退回</Button> : <>
-        <Button disabled={busy} onClick={() => setReturning(true)}>退回补充</Button><Button type="primary" loading={busy} onClick={approve}>通过审核</Button></>)}
+        <Button disabled={busy} onClick={() => { clearError(); setReturning(true); }}>退回补充</Button><Button type="primary" loading={busy} onClick={approve}>通过审核</Button></>)}
       {mode === 'withdraw' && <Button type="primary" loading={busy} onClick={() => mutate(async () => act({ action:'withdraw',version }))}>确认撤回</Button>}
       {mode === 'pay' && <Button type="primary" loading={busy} disabled={!paidAt} onClick={() => mutate(async () => {
         return act({ action:'pay',version,paidAt:paymentTimestamp(paidAt!),receipt:receipt ? await readFile(receipt) : undefined });
       })}>{busy ? '正在登记…' : '确认登记'}</Button>}</Space>}>
     {errorView}<PaymentRecord detail={detail} full={false} />
-    {returning && <label className={styles.reason}>退回原因<Input.TextArea rows={3} placeholder="请填写需要补充或调整的内容" aria-label="退回原因" maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} /></label>}
+    {returning && <label className={styles.reason}>退回原因<Input.TextArea rows={3} placeholder="请填写需要补充或调整的内容" aria-label="退回原因" maxLength={1000} value={reason} disabled={busy} onChange={e => { clearError(); setReason(e.target.value); }} /></label>}
     {mode === 'review' && detail.history.length > 1 && <PaymentHistory detail={detail} />}
     {mode === 'withdraw' && <Alert showIcon message="撤回后可修改付款资料，再重新提交审核。若已登记付款，本次撤回会被拒绝。" />}
     {mode === 'pay' && <>
       <p className={styles.payHint}>请在实际付款完成后登记，登记后记录将进入已付款。</p>
       <div className={styles.registration}>
         <label>付款完成时间（北京时间）
-          <BeijingDatePicker aria-label="付款完成时间" showTime value={paidAt} disabled={busy} onChange={setPaidAt} />
+          <BeijingDatePicker aria-label="付款完成时间" showTime value={paidAt} disabled={busy}
+            onOpenChange={setCalendarOpen} onChange={value => { clearError(); setPaidAt(value); }} />
         </label>
-        <div>付款凭证（选填）<ReceiptField disabled={busy} value={receipt} onChange={setReceipt} /></div>
+        <div>付款凭证（选填）<ReceiptField disabled={busy} value={receipt} onChange={file => { clearError(); setReceipt(file); }} /></div>
       </div>
       <p className={styles.payNote}>付款完成时间仅用于登记实际付款，不影响合作日期和合作完成日期。</p>
     </>}
