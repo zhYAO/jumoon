@@ -9,7 +9,7 @@ import ssl
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import DEFAULT, call, patch
 from urllib.error import HTTPError, URLError
 
 import grant
@@ -49,6 +49,7 @@ class PublicHTTPS(unittest.TestCase):
         with redirect_stdout(StringIO()) as output:
             invoke.main(["--public"], self.env)
         self.assertEqual(output.getvalue().count("::warning"), 3)
+        self.assertNotIn("Verified https://", output.getvalue())
         self.assertEqual(fetch.call_count, 6)
         self.assertEqual(sleep.call_count, 3)
         self.assertEqual(self.summary.read_text().count("Unverified"), 3)
@@ -57,11 +58,12 @@ class PublicHTTPS(unittest.TestCase):
     @patch("invoke.time.sleep")
     @patch("invoke.urllib.request.urlopen")
     def test_bad_certificate_http_or_unknown_error_still_fails(self, fetch, sleep):
+        blocked = HTTPError("https://example.invalid", 403, "blocked", {}, None)
+        self.addCleanup(blocked.close)
         for error in (ssl.SSLCertVerificationError(), URLError(ssl.SSLCertVerificationError()),
-                      ssl.SSLError(), HTTPError("https://example.invalid", 403, "blocked", {}, None),
-                      URLError("unknown"), OSError("unknown")):
+                      ssl.SSLError(), blocked, URLError("unknown"), OSError("unknown")):
             fetch.side_effect = error
-            with self.subTest(error=error), self.assertRaises(type(error)):
+            with self.subTest(error=error), redirect_stdout(StringIO()), self.assertRaises(type(error)):
                 invoke.main(["--public"], self.env)
         sleep.assert_not_called()
 
@@ -71,14 +73,31 @@ class PublicHTTPS(unittest.TestCase):
                             ([None, b"maintenance"], "invalid public login"),
                             ([None, b"/umi.js", b'{"status":"error"}'], "ZImage not ready")):
             fetch.side_effect = data
-            with self.subTest(error=error), self.assertRaisesRegex(RuntimeError, error):
+            with self.subTest(error=error), redirect_stdout(StringIO()), self.assertRaisesRegex(RuntimeError, error):
                 invoke.main(["--public"], self.env)
 
     @patch("invoke.public_get")
     def test_only_verified_checks_record_success(self, fetch):
         fetch.side_effect = [self.health, b"/umi.js", b'{"status":"ok"}']
-        invoke.main(["--public"], self.env)
+        with redirect_stdout(StringIO()) as output:
+            invoke.main(["--public"], self.env)
+        self.assertIn(ssl.OPENSSL_VERSION, output.getvalue())
+        self.assertEqual(output.getvalue().count("Verified https://"), 3)
         self.assertEqual(self.summary.read_text().count("Verified"), 3)
+
+    @patch("invoke.time.sleep")
+    @patch("invoke.urllib.request.urlopen")
+    def test_reset_then_verified_response_recovers_without_warning(self, fetch, sleep):
+        url = "https://uat.zimage.store/admin-api/healthz"
+        response = fetch.return_value.__enter__.return_value
+        response.status, response.url = 200, url
+        response.read.return_value = self.health
+        fetch.side_effect = [URLError(ConnectionResetError()), DEFAULT]
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(invoke.public_get(url), self.health)
+        sleep.assert_called_once_with(2)
+        self.assertEqual(fetch.call_args_list, [call(url, timeout=15)] * 2)
+        self.assertNotIn("::warning", output.getvalue())
 
 
 class Guards(unittest.TestCase):

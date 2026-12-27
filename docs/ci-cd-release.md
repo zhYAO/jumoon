@@ -2,7 +2,9 @@
 
 **日常只需把 `setup` 的 PR 合并到受保护的 `uat`。** 首次接入完成后，任意设备都可以通过 GitHub 合并。该次合并的 [Actions](https://github.com/zhYAO/jumoon/actions/workflows/uat.yml) 中 `UAT checks` 和 `Shanghai UAT` 均成功，即表示上海已验收。后者跳过表示仅验证，没有部署。无需在开发电脑上运行 Docker、保存云端凭证或启动常驻进程。
 
-`Public HTTPS` 单独从 GitHub 核对版本、登录页和共机状态，不使用云凭证。网络连接连续两次失败会显示告警和 `Unverified`，此时请从实际使用网络打开[登录页](https://uat.zimage.store/login)，核对[健康接口](https://uat.zimage.store/admin-api/healthz)的版本。证书错误、异常 HTTP 响应、版本不符、登录页异常或共机不健康仍会标红。仅重跑这项检查不会再次调用发布命令。
+`Public HTTPS` 从 GitHub 单独核对 [UAT 版本](https://uat.zimage.store/admin-api/healthz)、[登录页](https://uat.zimage.store/login)和 [ZImage 健康状态](https://www.zimage.store/api/health/ready)，不使用云凭证。该作业使用 [Ubuntu 26.04](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md) 的系统 Python 和 OpenSSL。构建和上海部署仍使用 Ubuntu 24.04。
+
+验收时检查公网作业日志中的 Python、OpenSSL 版本和三条 `Verified`。若某个地址连续两次连接失败，作业会告警并在摘要中标记 `Unverified`。此时从实际使用网络复核对应地址，必要时仅重跑 `Public HTTPS`，无需重新部署。证书错误、异常 HTTP 响应、版本不符、登录页异常或共机不健康仍会标红。
 
 | 事件 | [工作流](../.github/workflows/uat.yml) 的行为 |
 | --- | --- |

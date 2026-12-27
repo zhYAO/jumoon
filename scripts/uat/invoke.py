@@ -131,6 +131,7 @@ def public_get(url):
 
 def verify_public(env):
     require(re.fullmatch("[0-9a-f]{40}", env["GITHUB_SHA"]), "invalid Git SHA")
+    print(f"Public HTTPS client: Python {sys.version.split()[0]}, {ssl.OPENSSL_VERSION}", flush=True)
     expected = {"ready": True, "revision": "0021_import_creator_matches", "version": env["GITHUB_SHA"]}
     checks = (
         (f"https://{DOMAIN}/admin-api/healthz", lambda data: json.loads(data) == expected, "public UAT version mismatch"),
@@ -144,6 +145,7 @@ def verify_public(env):
                 print(f"- **Unverified** {url} — runner connection failed twice.", file=summary)
                 continue
             require(valid(data), message)
+            print(f"Verified {url}", flush=True)
             print(f"- Verified {url}", file=summary)
 
 
