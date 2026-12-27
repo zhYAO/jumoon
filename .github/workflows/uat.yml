@@ -132,7 +132,8 @@ jobs:
     name: Public HTTPS
     needs: deploy
     if: *publish
-    runs-on: ubuntu-24.04
+    # Use the newer system TLS client only for the external checks.
+    runs-on: ubuntu-26.04
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
