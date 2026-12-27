@@ -50,7 +50,7 @@ def test_project_deletion_checks_menu_and_preserves_audit(employee, admin_role):
     pid = client.post(PROJECT+"/create", headers=owner, json={**payload,"requestId":str(uuid4())}).json()["data"]
     assert client.post(f"{PROJECT}/{pid}/creators", headers=owner, json={"creatorNames": ["例子"]}).status_code == 200
     blocked = client.get(PROJECT+"/page", headers=manager).json()["data"]["list"][0]
-    assert not blocked["canDelete"]
+    assert not blocked["canDelete"] and blocked["paymentCount"] == 0
     assert client.delete(f"{PROJECT}/delete?id={pid}", headers=manager).status_code == 409
     member = blocked["creators"][0]["membershipId"]
     assert client.delete(f"{PROJECT}/{pid}/creators/{member}", headers=owner).status_code == 200
@@ -86,6 +86,27 @@ def test_project_menu_alone_grants_deletion_and_is_rechecked_on_confirm(employee
 def payment(pid):
     return {"projectId":pid,"requestId":str(uuid4()),"creatorName":"测试","method":"Bank","amount":"12.34",
             "currency":"USD","payeeInfo":"合成数据","payeeName":"测试","attachment":SCREENSHOT}
+
+
+def test_project_payment_count_and_delete_guard_include_legacy_payments(employee):
+    client, db, uid, login = employee
+    role(db, uid, "operator")
+    headers = auth(client, login)
+    pid = client.post(PROJECT+"/create", headers=headers, json={
+        "name":"历史项目", "requestId":str(uuid4()), "creatorNames":["测试"],
+    }).json()["data"]
+    rid = client.post(PAY+"/create", headers=headers, json=payment(pid)).json()["data"]
+    db.execute(text("""INSERT INTO finance_paid_payment(application_no,project_id,creator_name,applicant_id,
+        recorded_by,currency,amount,method,paid_at) VALUES ('LEGACY',:pid,'旧达人',:uid,:uid,'USD',10,'Bank',now())"""),
+        {"pid":pid, "uid":uid})
+    row = client.get(PROJECT+"/page", headers=headers).json()["data"]["list"][0]
+    assert len(row["creators"]) == 1 and row["paymentCount"] == 2 and not row["canDelete"]
+    member = row["creators"][0]["membershipId"]
+    assert client.delete(f"{PROJECT}/{pid}/creators/{member}", headers=headers).status_code == 200
+    assert client.delete(f"{PAY}/{rid}?version=1", headers=headers).status_code == 200
+    row = client.get(PROJECT+"/page", headers=headers).json()["data"]["list"][0]
+    assert not row["creators"] and row["paymentCount"] == 1 and not row["canDelete"]
+    assert client.delete(f"{PROJECT}/delete?id={pid}", headers=headers).status_code == 409
 
 
 @pytest.mark.parametrize("state", ["pending", "approved", "withdrawn", "returned", "paid"])
@@ -126,7 +147,8 @@ def test_payment_deletion_across_states_and_project_guard(employee, state):
     project_url = f"{PROJECT}/delete?id={pid}"
     # Removing the final member does not make a project with a live payment deletable.
     for admin in (manager, root):
-        assert not client.get(PROJECT+"/page", headers=admin).json()["data"]["list"][0]["canDelete"]
+        project = client.get(PROJECT+"/page", headers=admin).json()["data"]["list"][0]
+        assert not project["canDelete"] and project["paymentCount"] == 1
         assert client.delete(project_url, headers=admin).status_code == 409
     for headers, allowed in [(owner, state != "paid"), (other, False), (manager, state != "paid"), (root, True)]:
         row = client.get(PAY+"/page?view=all",headers=headers).json()["data"]["list"][0]
@@ -159,7 +181,8 @@ def test_payment_deletion_across_states_and_project_guard(employee, state):
         book = load_workbook(BytesIO(base64.b64decode(file["content"])))
         assert len(list(book.active.values)) == 1
         book.close()
-    assert client.get(PROJECT+"/page", headers=owner).json()["data"]["list"][0]["canDelete"]
+    project = client.get(PROJECT+"/page", headers=owner).json()["data"]["list"][0]
+    assert project["canDelete"] and project["paymentCount"] == 0
     assert client.delete(project_url, headers=owner).status_code == 200
     assert db.scalar(text("SELECT count(*) FROM finance_paid_payment")) == int(state == "paid")
     logs = client.get(LOG+"/page",params={"module":"payment","actionName":"删除"},headers=manager).json()["data"]

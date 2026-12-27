@@ -15,19 +15,20 @@ from app.project_creators import CreatorBatch, CreatorName, add_creators, projec
 
 router = APIRouter(prefix="/admin-api/project")
 
-# Both the directory and the locked delete recheck use the same rule. Legacy ledger
-# entries without a matching request still count, while a deleted request does not.
-HAS_PAYMENTS = """
-    EXISTS (SELECT FROM finance_request r WHERE r.project_id=p.id AND r.deleted_at IS NULL)
-    OR EXISTS (SELECT FROM finance_paid_payment pay WHERE pay.project_id=p.id
-        AND NOT EXISTS (SELECT FROM finance_request r
-                        WHERE r.application_no=pay.application_no AND r.deleted_at IS NOT NULL))
+# Count a paid request once. Include standalone ledger entries, but never resurrect
+# a deleted request through its retained payment history.
+PROJECT_PAYMENTS = """
+    SELECT 1 FROM finance_request r WHERE r.project_id=p.id AND r.deleted_at IS NULL
+    UNION ALL
+    SELECT 1 FROM finance_paid_payment pay WHERE pay.project_id=p.id
+        AND NOT EXISTS (SELECT FROM finance_request r WHERE r.application_no=pay.application_no
+                        AND (r.project_id=pay.project_id OR r.deleted_at IS NOT NULL))
 """
 
 
 def project(row):
     year = f"{row.year}-" if row.year else ""
-    return {"canDelete": not row.creators and not row.has_payments,
+    return {"canDelete": not row.creators and row.payment_count == 0, "paymentCount": row.payment_count,
             "id": row.id, "name": row.name, "code": f"JM-{year}{row.id:04d}", "creators": row.creators}
 
 
@@ -46,7 +47,7 @@ def page(request: Request, db: Session = Depends(database), name: Annotated[str,
                 )
             )
         ), page AS (SELECT * FROM filtered ORDER BY id DESC LIMIT :size OFFSET :offset)
-        SELECT totals.total,p.*,({HAS_PAYMENTS}) AS has_payments,coalesce((
+        SELECT totals.total,p.*,(SELECT count(*) FROM ({PROJECT_PAYMENTS}) linked) AS payment_count,coalesce((
             SELECT jsonb_agg(jsonb_build_object('membershipId',pc.id,'name',c.name,'otherProjects',ARRAY(
                 SELECT other.name FROM finance_project_creator link JOIN finance_project other ON other.id=link.project_id
                 WHERE link.creator_id=c.id AND link.removed_at IS NULL AND other.deleted_at IS NULL AND other.id<>p.id
@@ -144,7 +145,7 @@ def delete_project(id: Annotated[int, Query(gt=0)], request: Request, db: Sessio
     if db.scalar(text("SELECT EXISTS (SELECT FROM finance_project_creator WHERE project_id=:id AND removed_at IS NULL)"),
                  {"id": id}):
         raise HTTPException(409, "项目仍有关联达人，请先移出达人")
-    if db.scalar(text(f"SELECT {HAS_PAYMENTS} FROM finance_project p WHERE p.id=:id"), {"id": id}):
+    if db.scalar(text(f"SELECT EXISTS ({PROJECT_PAYMENTS}) FROM finance_project p WHERE p.id=:id"), {"id": id}):
         raise HTTPException(409, "项目仍有关联的付款单，无法删除")
     db.execute(text("UPDATE finance_project SET deleted_at=now(), deleted_by=:actor WHERE id=:id"),
                {"actor": actor.id, "id": id})

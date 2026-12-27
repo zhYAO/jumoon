@@ -1,6 +1,6 @@
 import { DownOutlined, PlusOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { useAccess } from '@umijs/max';
-import { Alert, Button, Empty, Form, Input, Spin } from 'antd';
+import { Alert, Button, Empty, Form, Input, Spin, Tooltip } from 'antd';
 import { Fragment, useEffect, useState } from 'react';
 import { projectService, type Project, type ProjectMember } from '@/domains/projects/service';
 import { DeleteConfirmation } from '@/shared/components/DeleteConfirmation';
@@ -10,6 +10,7 @@ import { PageLayout } from '@/shared/components/PageLayout';
 import { TableText } from '@/shared/components/TableText';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
 import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
+import { colors } from '@/shared/theme';
 import { ProjectEditor } from './ProjectEditor';
 import styles from './projects.less';
 
@@ -20,6 +21,24 @@ function OtherProjects({ names }: { names: string[] }) {
   return <TableText fullText={names.join('、')}>
     {names.length === 1 ? names[0] : `${names[0]} 等 ${names.length} 个`}
   </TableText>;
+}
+
+function DeleteProjectButton({ project, onDelete }: { project: Project; onDelete: () => void }) {
+  const [open, setOpen] = useState(false);
+  if (project.canDelete) return <Button danger type="link" onClick={onDelete}>删除</Button>;
+
+  const { creators, paymentCount } = project;
+  const links = [
+    creators.length > 0 && `${creators.length} 名达人`,
+    paymentCount > 0 && `${paymentCount} 笔付款单`,
+  ].filter(Boolean).join('和 ');
+  const reason = links ? `该项目仍关联 ${links}，暂时无法删除。` : '该项目仍有关联付款单，暂时无法删除。';
+  return <Tooltip title={reason} trigger={['hover', 'focus']} placement="topRight" open={open} onOpenChange={setOpen}
+    color={colors.text} classNames={{ root: styles.deleteTip }}>
+    <span tabIndex={0} className={styles.disabledDelete} onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}>
+      <Button type="link" disabled aria-description={reason}>删除</Button>
+    </span>
+  </Tooltip>;
 }
 
 export default function ProjectDirectory() {
@@ -80,7 +99,7 @@ export default function ProjectDirectory() {
               <colgroup><col /><col /><col /></colgroup>
               <thead><tr><th>项目名称</th><th>达人数</th><th>操作</th></tr></thead>
               <tbody>{page.list.map(project => {
-                const { id, name, creators, canDelete } = project;
+                const { id, name, creators } = project;
                 const open = expanded === id && creators.length > 0;
                 const toggle = () => setExpanded(open ? undefined : id);
                 return <Fragment key={id}>
@@ -96,10 +115,11 @@ export default function ProjectDirectory() {
                       ? <button type="button" aria-expanded={open} aria-label={'查看 ' + name + ' 的达人'} onClick={toggle}>
                         {creators.length} 人</button> : <span className={styles.muted}>0 人</span>}</td>
                     <td className={styles.actions}>
-                      {canProjectCreate && <Button type="link" onClick={() => setEditing(project)}>添加达人</Button>}
-                      {canProjectCreate && canDelete && <span aria-hidden="true" />}
-                      {canDelete && <Button danger type="link" onClick={() => setRemoval({ project })}>删除</Button>}
-                      {!canProjectCreate && !canDelete && '—'}
+                      {canProjectCreate && <>
+                        <Button type="link" onClick={() => setEditing(project)}>添加达人</Button>
+                        <span className={styles.divider} aria-hidden="true" />
+                      </>}
+                      <DeleteProjectButton project={project} onDelete={() => setRemoval({ project })} />
                     </td>
                   </tr>
                   {open && <tr><td colSpan={3} className={styles.expansion}>
