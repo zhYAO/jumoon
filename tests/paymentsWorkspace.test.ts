@@ -23,6 +23,19 @@ function renderPayments(search = '', canRequestPayment = true, canReviewPayment 
 }
 
 describe('付款管理页签', () => {
+  it.each([
+    [false, false, 'paid'], [true, false, 'mine'], [false, true, 'queue'], [true, true, 'mine'],
+  ] as const)('申请权限 %s、审批权限 %s 时，直达已授权页签或回到首个入口 %s', (create, review, first) => {
+    for (const view of ['mine', 'queue', 'all', 'paid', 'invalid']) {
+      const allowed = view === 'all' || view === 'paid' || (view === 'mine' && create) || (view === 'queue' && review);
+      const selected = allowed ? view : first;
+      const html = renderPayments('?view=' + view, create, review);
+      expect(html).toContain(selected === 'paid' ? 'aria-label="已付款列表"' : 'aria-label="付款申请列表"');
+      expect(html).not.toContain('ant-tabs-ink-bar-animated');
+      expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
+    }
+  });
+
   it('将全部记录排在我的申请之后', () => {
     const html = renderPayments();
     const tabs = [...html.matchAll(/role="tab"[^>]*>([^<]+)<\/div>/g)].map(match => match[1]);

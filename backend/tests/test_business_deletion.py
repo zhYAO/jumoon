@@ -1,12 +1,16 @@
 import base64
 from datetime import datetime, timezone
 from io import BytesIO
+from itertools import product
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from openpyxl import load_workbook
 from sqlalchemy import text
 
+from app.iam.permissions import can_delete_payment
+from app.projects import project
 from payment_fixtures import SCREENSHOT, legacy_workbook
 from test_finance_and_reset import PAID, SUMMARY, account, auth, role
 
@@ -14,6 +18,21 @@ PROJECT = "/admin-api/project"
 PAY = "/admin-api/finance/requests"
 EXCEL = "/admin-api/finance/excel"
 LOG = "/admin-api/system/operate-log"
+
+
+def test_row_deletion_flags_for_all_role_combinations_and_ownership():
+    actor = SimpleNamespace(id=1)
+    codes = ["bd", "pm", "operator", "finance", "manager", "super_admin"]
+    for bits in product([False, True], repeat=len(codes)):
+        roles = [code for code, enabled in zip(codes, bits, strict=True) if enabled]
+        super_admin = "super_admin" in roles
+        info = {"roles": roles, "isSuperAdmin": super_admin}
+        for owner, state in product((1, 2), ("pending", "approved", "paid", "returned", "withdrawn")):
+            expected = super_admin or (state != "paid" and (owner == actor.id or "manager" in roles))
+            assert can_delete_payment(actor, info, owner, state) == expected, (roles, owner, state)
+    for creator_count, payment_count in product((0, 1, 9), (0, 1, 2, 2048)):
+        row = SimpleNamespace(id=1, name="项目", year=2025, creators=[{}] * creator_count, payment_count=payment_count)
+        assert project(row)["canDelete"] == (creator_count == payment_count == 0)
 
 
 @pytest.mark.parametrize("admin_role", ["manager", "super_admin"])
@@ -169,6 +188,7 @@ def test_payment_deletion_across_states_and_project_guard(employee, state):
     assert client.delete(url, headers=actor).status_code == 404
     assert client.get(path, headers=manager).status_code == 404
     assert client.get(path+"/file/cooperation", headers=manager).status_code == 404
+    assert client.get(path+"/file/cooperation?binary=true", headers=manager).status_code == 404
     assert client.post(PAY+"/create", headers=owner, json=payload).status_code == 409
     assert action("approve", version).status_code == 404
     for query, headers in [("mine",owner),("all",manager),("queue",manager)]:

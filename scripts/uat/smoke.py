@@ -1,5 +1,6 @@
 """Synthetic data only. Run in the app image on the private smoke network."""
 import base64
+import gzip
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.client
@@ -13,6 +14,7 @@ from http.cookies import SimpleCookie
 from uuid import uuid4
 
 from openpyxl import load_workbook
+from PIL import Image
 
 from app.payment_workbook import workbook
 
@@ -70,10 +72,20 @@ assets = re.findall(rb'src="(/[^"]+\.js)"', page)
 assert assets and any(path == b"/umi.js" for path in assets)
 for path in assets:
     headers, content = request(path.decode())
-    assert "javascript" in headers["Content-Type"] and content and headers["Cache-Control"] == "no-store"
-for url in ("/umi.missing.js", "/missing.css", "/admin-api/unknown"):
+    assert "javascript" in headers["Content-Type"] and content and headers["Cache-Control"] == "public, no-cache"
+    compressed, raw = request(path.decode(), headers={"Accept-Encoding": "gzip"})
+    assert compressed["Content-Encoding"] == "gzip" and gzip.decompress(raw) == content
+    assert "Accept-Encoding" in compressed["Vary"] and compressed["ETag"] != headers["ETag"]
+    cached, empty = request(path.decode(), status=304, headers={
+        "Accept-Encoding": "gzip", "If-None-Match": compressed["ETag"]})
+    assert not empty and cached["ETag"] == compressed["ETag"]
+for path, kind in (("/favicon.ico", "ICO"), ("/favicon.png", "PNG")):
+    with Image.open(io.BytesIO(request(path)[1])) as icon:
+        icon.load()
+        assert icon.format == kind and min(icon.size) >= 16
+for url in ("/umi.missing.js", "/missing.css", "/umi.js.gz", "/admin-api/unknown"):
     request(url, status=404)
-request(AUTH + "get-permission-info", status=401)
+assert request(AUTH + "get-permission-info", status=401)[0]["Cache-Control"] == "no-store"
 plain = http.client.HTTPConnection("portal", timeout=5)
 plain.request("GET", "/admin-api/")
 assert plain.getresponse().status == 403
@@ -137,6 +149,9 @@ assert admin.api(PAY + "/create", payment) == rid
 item = f"{PAY}/{rid}"
 download = admin.api(item + "/file/cooperation")
 assert base64.b64decode(download["content"], validate=True) == raw
+headers, image = request(item + "/file/cooperation?binary=true", headers=admin.headers)
+assert headers["Cache-Control"] == "no-store" and headers["Content-Type"] == "image/png" and image == raw
+del image
 print("Attachment exact match:", len(raw), "bytes, sha256", hashlib.sha256(raw).hexdigest())
 admin.api(item + "/action", dict(action="approve", version=1, requestId=str(uuid4())), "PUT")
 paid = dict(action="pay", version=2, requestId=str(uuid4()), paidAt="2026-01-01T02:00:00Z")

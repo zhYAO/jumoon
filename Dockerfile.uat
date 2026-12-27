@@ -6,6 +6,7 @@ COPY .npmrc package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY tsconfig.json ./
 COPY config/ config/
+COPY scripts/precompress.mjs scripts/
 COPY public/ public/
 COPY src/ src/
 RUN pnpm run setup && pnpm build
@@ -27,7 +28,7 @@ COPY backend/alembic.ini backend/site_entry.py ./
 COPY --from=web /ui/dist dist/
 USER 10001:10001
 ENV TARGET_REV=0021_import_creator_matches
-RUN test "$(alembic heads)" = "$TARGET_REV (head)" && test -s dist/index.html
+RUN test "$(alembic heads)" = "$TARGET_REV (head)" && test -s dist/index.html && test -s dist/umi.js.gz
 ARG GIT_SHA
 ARG HOST_CONFIG_SHA
 RUN python -c 'import os, re, sys; sys.exit(not (re.fullmatch("[0-9a-f]{40}", os.environ["GIT_SHA"]) and re.fullmatch("[0-9a-f]{64}", os.environ["HOST_CONFIG_SHA"])))'

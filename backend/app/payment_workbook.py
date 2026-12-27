@@ -18,6 +18,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet.datavalidation import DataValidation
 from pydantic import BaseModel, Field
 
+from app.downloads import encoded_file
 from app.payment_forms import Currency, Method
 
 COLUMNS = {
@@ -49,6 +50,10 @@ class WorkbookFile(BaseModel):
 
 
 def workbook(name, rows):
+    return encoded_file(name + ".xlsx", MIME, workbook_bytes(rows))
+
+
+def workbook_bytes(rows):
     book = Workbook(write_only=True)
     sheet = book.create_sheet(SHEET_NAME)
     sheet.row_dimensions[1].height = 13
@@ -97,7 +102,7 @@ def workbook(name, rows):
         sheet.append(values)
     stream = BytesIO()
     book.save(stream)
-    return {"name": name+".xlsx", "type": MIME, "content": base64.b64encode(stream.getvalue()).decode()}
+    return stream.getvalue()
 
 
 # The source export uses literal HTTPS hyperlinks for its two attachment columns.

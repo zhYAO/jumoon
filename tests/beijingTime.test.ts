@@ -3,6 +3,12 @@ import dayjs from 'dayjs';
 import { beijingDateRange, beijingNow, formatBeijingTime, paymentTimestamp } from '../src/shared/utils/beijingTime';
 
 describe('北京时间', () => {
+  it.each(['2024-02-29T23:59:59', '2026-01-01T00:00:00', '2026-03-08T02:30:00', '2026-11-01T01:30:00'])(
+    '手工登记 %s 不受本地跨年、闰日和夏令时切换影响', value => {
+      expect(Date.parse(paymentTimestamp(dayjs.utc(value)))).toBe(Date.parse(value + '+08:00'));
+    },
+  );
+
   it('跨月记录按北京日期、月份和分钟展示', () => {
     const instant = '2026-11-30T16:30:00Z';
     expect(formatBeijingTime(instant)).toBe('2026-12-01 00:30');

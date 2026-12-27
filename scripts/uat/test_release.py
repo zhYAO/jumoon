@@ -1,6 +1,7 @@
 """Release guard tests. No Docker socket, cloud credentials or network access needed."""
 from contextlib import ExitStack, redirect_stdout
 from io import BytesIO, StringIO
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -78,12 +79,16 @@ class PublicHTTPS(unittest.TestCase):
 
     @patch("invoke.public_get")
     def test_only_verified_checks_record_success(self, fetch):
-        fetch.side_effect = [self.health, b"/umi.js", b'{"status":"ok"}']
-        with redirect_stdout(StringIO()) as output:
-            invoke.main(["--public"], self.env)
-        self.assertIn(ssl.OPENSSL_VERSION, output.getvalue())
-        self.assertEqual(output.getvalue().count("Verified https://"), 3)
-        self.assertEqual(self.summary.read_text().count("Verified"), 3)
+        responses = [self.health, b"/umi.js", b'{"status":"ok"}']
+        for verified in product((True, False), repeat=3):
+            self.summary.write_text("")
+            fetch.side_effect = [result if ok else None for ok, result in zip(verified, responses)]
+            with self.subTest(verified=verified), redirect_stdout(StringIO()) as output:
+                invoke.main(["--public"], self.env)
+                self.assertIn(ssl.OPENSSL_VERSION, output.getvalue())
+                self.assertEqual(output.getvalue().count("Verified https://"), sum(verified))
+                self.assertEqual(self.summary.read_text().count("Verified"), sum(verified))
+                self.assertEqual(self.summary.read_text().count("Unverified"), 3 - sum(verified))
 
     @patch("invoke.time.sleep")
     @patch("invoke.urllib.request.urlopen")

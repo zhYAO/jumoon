@@ -36,7 +36,9 @@ async def request_metadata(request: Request, call_next):
     try:
         response = await call_next(request)
         status = response.status_code
-        response.headers["Cache-Control"] = "no-store"
+        # Only the static portal opts public build artifacts into revalidation.
+        if request.scope["path"].startswith("/admin-api") or "Cache-Control" not in response.headers:
+            response.headers["Cache-Control"] = "no-store"
         response.headers["X-Request-ID"] = request_id
         return response
     finally:

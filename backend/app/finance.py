@@ -47,9 +47,12 @@ def selection(db, uid, project, currency, *, scope):
     params["project"] = None if project == "all" else project
     # Build the catalog before applying a single currency filter. A new settlement
     # appends its currency to the dashboard, even when backdated on import.
-    order = "min(paid.id)" if scope == SCOPE else "paid.currency"
-    currencies = db.scalars(text(scope + "SELECT paid.currency" + PROJECT_SELECTION +
-        " GROUP BY paid.currency ORDER BY " + order), params).all()
+    currencies = []
+    # An unfiltered dashboard already reads every currency in its subtotal query.
+    if scope != SCOPE or currency not in (None, "all"):
+        order = "min(paid.id)" if scope == SCOPE else "paid.currency"
+        currencies = db.scalars(text(scope + "SELECT paid.currency" + PROJECT_SELECTION +
+            " GROUP BY paid.currency ORDER BY " + order), params).all()
     if currency not in (None, "all") and currency not in currencies:
         raise HTTPException(404, "当前项目没有该币种的已付款记录")
     selected_currency = currency or "all"
@@ -65,12 +68,13 @@ def summary(request: Request, projectId: PROJECT = None, currency: CURRENCY = No
     params, result = selection(db, user.id, projectId, currency, scope=SCOPE)
     groups = db.execute(text(SCOPE + """
         SELECT currency, to_char(paid_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM') AS month,
-               method, sum(amount) AS amount, count(*) AS count
+               method, sum(amount) AS amount, count(*) AS count, min(paid.id) AS first_id
         """ + SELECTION + """
         GROUP BY GROUPING SETS ((currency,month),(currency,method),(currency))
         ORDER BY currency,month,method
     """), params)
     by_currency = {}
+    first_payments = []
     result.update(months=[], methods=[], total="0.00", count=0)
     for row in groups:
         groups_for_currency = by_currency.setdefault(row.currency, {"months": [], "methods": []})
@@ -81,8 +85,10 @@ def summary(request: Request, projectId: PROJECT = None, currency: CURRENCY = No
             groups_for_currency["methods"].append({"name": row.method, "amount": amount, "count": row.count})
         else:
             groups_for_currency.update(total=amount, count=row.count)
+            first_payments.append((row.first_id, row.currency))
     result["byCurrency"] = [{"currency": code, **values} for code, values in by_currency.items()]
     if result["currency"] == "all":
+        result["currencies"] = [code for _, code in sorted(first_payments)]
         result["count"] = sum(group["count"] for group in result["byCurrency"])
     elif result["currency"] in by_currency:
         result.update(by_currency[result["currency"]])

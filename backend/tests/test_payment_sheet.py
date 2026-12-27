@@ -3,13 +3,14 @@ import base64
 from datetime import datetime, timezone
 from decimal import Decimal
 from io import BytesIO
+from urllib.parse import unquote
 from zipfile import ZipFile
 
 from openpyxl import load_workbook
 from sqlalchemy import text
 
-from app.payment_workbook import WorkbookFile, rows_from_upload, workbook
-from payment_fixtures import payment_project
+from app.payment_workbook import MIME, WorkbookFile, rows_from_upload, workbook
+from payment_fixtures import legacy_workbook, payment_project
 from test_finance_and_reset import SUMMARY, account, auth, role
 
 PATH = "/admin-api/finance/excel/"
@@ -69,6 +70,14 @@ def test_template_uses_20_columns_dropdowns_and_beijing_time(employee):
     assert "待付款" in dropdowns["A2:A5001"] and "支付宝" in dropdowns["H2:H5001"]
     assert "JPY" in dropdowns["G2:G5001"] and "MXN" in dropdowns["G2:G5001"]
     book.close()
+    template = client.get(PATH + "template?binary=true", headers=actor)
+    assert template.headers["content-type"] == MIME
+    assert unquote(template.headers["content-disposition"]) == "attachment; filename*=UTF-8''付款明细表模板.xlsx"
+    assert template.headers["cache-control"] == "no-store"
+    with BytesIO(template.content) as stream:
+        binary = load_workbook(stream)
+        assert list(binary.active.values) == [HEADERS]
+        binary.close()
     book = open_file(workbook("测试", [{**ROW, "creatorName": "=A1", "amount": Decimal("9876543210987654.32")}]))
     sheet = book.active
     assert sheet["D2"].data_type == "s" and sheet["F2"].value == "9876543210987654.32"
@@ -135,6 +144,29 @@ def test_manual_matching_is_private_confirmed_editable_and_revalidated(employee)
     assert db.scalar(text("SELECT count(*) FROM finance_paid_payment")) == 2
 
 
+def test_empty_payee_details_keep_distinct_legacy_recipient_and_skip_reimport(employee):
+    client, db, uid, login = employee
+    role(db, uid, "manager")
+    actor = auth(client, login)
+    payment_project(db, uid, "原表项目", ("历史达人",))
+    file = legacy_workbook("历史付款", [
+        {**ROW, "number": f"历史-{i}", "state": "已付款", "paidAt": "2025-01-01 12:00",
+         "amount": ROW["amount"] + i, "applicant": login["email"], "payeeName": payee, "payeeInfo": info}
+        for i, (payee, info) in enumerate([("收款乙", ""), ("历史达人", "收款人：备注\n其他资料")])
+    ])
+    result = client.post(PATH + "confirm", headers=actor, json={**file, "rows": [2, 3]})
+    assert [r["outcome"] for r in result.json()["data"]] == ["paid", "paid"]
+    exported = client.get(PATH + "export?view=all", headers=actor).json()["data"]
+    book = open_file(exported)
+    assert {r[10] for r in list(book.active.values)[1:]} == {"收款人：收款乙\n", "收款人：历史达人\n收款人：备注\n其他资料"}
+    book.close()
+    preview = client.post(PATH + "preview", headers=actor, json=exported)
+    assert [r["outcome"] for r in preview.json()["data"]] == ["skip", "skip"]
+    repeat = client.post(PATH + "confirm", headers=actor, json={**exported, "rows": [2, 3]})
+    assert [r["outcome"] for r in repeat.json()["data"]] == ["skip", "skip"]
+    assert db.scalar(text("SELECT count(*) FROM finance_paid_payment")) == 2
+
+
 def test_five_states_in_one_upload_roundtrip_with_numberless_rows(employee):
     client, db, uid, login = employee
     role(db, uid, "manager")
@@ -170,6 +202,12 @@ def test_five_states_in_one_upload_roundtrip_with_numberless_rows(employee):
     book = open_file(export)
     header, *records = list(book.active.values)
     assert header == HEADERS and len(records) == 6
+    binary = client.get(PATH + "export?view=all&binary=true", headers=actor)
+    assert binary.headers["content-type"] == MIME and binary.headers["cache-control"] == "no-store"
+    assert unquote(binary.headers["content-disposition"]).endswith("''付款明细表.xlsx")
+    exported = load_workbook(BytesIO(binary.content))
+    assert list(exported.active.values) == [header, *records]
+    exported.close()
     assert {r[0] for r in records} == {"审批中", "待付款", "已通过", "已撤回", "已拒绝"}
     assert next(r[14] for r in records if r[0] == "审批中") == "原经办人"
     assert all(r[2] == "验收员工" and r[3] == "历史达人" and r[10] == ROW["payeeInfo"] for r in records)

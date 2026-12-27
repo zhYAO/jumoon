@@ -102,6 +102,11 @@ def test_paid_overview_export_filters_projects_and_currencies_within_scope(emplo
     assert exported(finance,currency="EUR")=={"冬季":expected["冬季"]}
     assert exported(first)=={"秋季":expected["秋季"]}
     assert exported(unrelated)=={}
+    for length in (0, 1, 127, 128, 129, 130, 159, 160):
+        params = {"view": "paid", "keyword": "字" * length, "binary": True}
+        result = client.get(PATH + "export", headers=finance, params=params)
+        assert result.status_code == (200 if length <= 128 else 422)
+        assert client.get(PAID, headers=finance, params={"keyword": params["keyword"]}).status_code == result.status_code
     for invalid_project in ("0", "-1"):
         response = client.get(PATH + "export", headers=finance,
                               params={"view": "paid", "projectId": invalid_project})

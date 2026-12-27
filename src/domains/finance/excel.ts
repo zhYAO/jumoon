@@ -1,14 +1,18 @@
 import { apiRequest } from '@/shared/api/client';
 import { subtotal } from './dashboard';
 import type { Selection } from './queries';
-import type { Attachment, Filters, RequestRow } from './requests';
+import type { Attachment, DownloadFile, Filters, RequestRow } from './requests';
 
 export type ExportFilters = Omit<Partial<Filters>, 'view' | 'projectId'> & Selection & { view: 'mine' | 'queue' | 'paid' | 'all'; paidOn?: string };
-export type ExcelRow = {
-  sheet: string; row: number; applicant: string; creatorName: string; project: string; state: string; paidAt: string;
+type Match = {
   unmatchedProject?: string; unmatchedApplicant?: string;
-  suggestedProject?: number; suggestedApplicant?: number; amount?: string; currency?: string;
+  suggestedProject?: number; suggestedApplicant?: number;
   projectId?: number; unmatchedCreator?: string; suggestedCreator?: number;
+  project?: string; count?: number;
+};
+export type ExcelRow = Match & {
+  sheet: string; row: number; applicant: string; creatorName: string; project: string; state: string; paidAt: string;
+  amount?: string; currency?: string;
   originalCreator?: string; willAddCreator?: boolean;
   outcome: 'error' | 'skip' | RequestRow['state']; reason: string;
 };
@@ -26,14 +30,14 @@ function creatorKey(projectId: number, name: string) {
   return projectId + ':' + name;
 }
 
-export function unmatchedCreators(rows: ExcelRow[]): CreatorGroup[] {
+export function unmatchedCreators(rows: Match[]): CreatorGroup[] {
   const groups = new Map<string, CreatorGroup>();
-  for (const { projectId, project, unmatchedCreator: source, suggestedCreator } of rows) {
-    if (!projectId || !source) continue;
+  for (const { projectId, project, unmatchedCreator: source, suggestedCreator, count = 1 } of rows) {
+    if (!projectId || !project || !source) continue;
     const key = creatorKey(projectId, source);
     const entry = groups.get(key);
-    if (entry) entry.count++;
-    else groups.set(key, { key, projectId, project, source, count: 1, suggested: suggestedCreator });
+    if (entry) entry.count += count;
+    else groups.set(key, { key, projectId, project, source, count, suggested: suggestedCreator });
   }
   return [...groups.values()];
 }
@@ -69,16 +73,16 @@ export function setBatchAdd(groups: CreatorGroup[], choices: CreatorChoices, che
   return updated;
 }
 
-export function unmatchedNames(rows: ExcelRow[]) {
+export function unmatchedNames(rows: Match[]) {
   const names = { projects: new Map<string, number>(), employees: new Map<string, number>() };
-  for (const { unmatchedProject, unmatchedApplicant } of rows) {
-    if (unmatchedProject) names.projects.set(unmatchedProject, (names.projects.get(unmatchedProject) ?? 0) + 1);
-    if (unmatchedApplicant) names.employees.set(unmatchedApplicant, (names.employees.get(unmatchedApplicant) ?? 0) + 1);
+  for (const { unmatchedProject, unmatchedApplicant, count = 1 } of rows) {
+    if (unmatchedProject) names.projects.set(unmatchedProject, (names.projects.get(unmatchedProject) ?? 0) + count);
+    if (unmatchedApplicant) names.employees.set(unmatchedApplicant, (names.employees.get(unmatchedApplicant) ?? 0) + count);
   }
   return names;
 }
 
-export function previousMatches(rows: ExcelRow[], options: MappingOptions): Mappings {
+export function previousMatches(rows: Match[], options: MappingOptions): Mappings {
   const projects = new Set(options.projects.map(p => p.value));
   const employees = new Set(options.employees.map(p => p.value));
   const choices = { projects: new Map<string, number>(), employees: new Map<string, number>() };
@@ -112,17 +116,18 @@ export function classifyRows(rows: ExcelRow[]) {
   return { eligible, problems, counts, totals, creatorCount: additions.size };
 }
 
-type Workbook = Attachment & { type:string };
 const url = '/admin-api/finance/excel/';
 export const paymentExcel = {
-  template: () => apiRequest<Workbook>(url+'template', { timeout: 0 }),
-  export: ({ pageNo, pageSize, ...params }: ExportFilters) => apiRequest<Workbook>(url+'export',{ params,timeout:0,skipErrorToast:true }),
+  template: () => apiRequest<DownloadFile>(url+'template', { download: true, timeout: 0 }),
+  export: ({ pageNo, pageSize, ...params }: ExportFilters) => apiRequest<DownloadFile>(url+'export', { params, download: true, timeout: 0, skipErrorToast: true }),
   options: () => apiRequest<MappingOptions>(url+'mapping-options', { skipErrorToast:true }),
   creatorOptions: (projectIds: number[]) => apiRequest<CreatorOptions>(url+'creator-options', {
     method: 'POST', data: projectIds, skipErrorToast: true,
   }),
-  preview: (file: Attachment, mapping: Mappings, creators: CreatorChoice[] = []) =>
-    apiRequest<ExcelRow[]>(url+'preview',{ method:'POST',data:{ ...file,...mapping,creators },timeout:0,skipErrorToast:true }),
+  preview: (file: Attachment, mapping: Mappings, creators: CreatorChoice[] = [], step: 'names' | 'creators' | 'rows' = 'rows') =>
+    apiRequest<ExcelRow[] | { matches: Match[] }>(url+'preview', {
+      method: 'POST', params: { step }, data: { ...file, ...mapping, creators }, timeout: 0, skipErrorToast: true,
+    }),
   confirm: (file: Attachment, rows: number[], mapping: Mappings, creators: CreatorChoice[]) =>
     apiRequest<ExcelRow[]>(url+'confirm',{ method:'POST',data:{ ...file,...mapping,creators,rows },timeout:0,skipErrorToast:true }),
 };
