@@ -79,7 +79,7 @@ export type SysRole = {
   dataScopeDeptIds?: number[];
 };
 
-export type OperateLogModuleCode = 'user' | 'project' | 'payment';
+export type OperateLogModuleCode = 'user' | 'project' | 'membership' | 'payment';
 
 export type SysOperateLog = {
   id: number;

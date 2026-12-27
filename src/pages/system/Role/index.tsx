@@ -1,13 +1,14 @@
 import { useDialogFocus } from '@/shared/hooks/useDialogFocus';
-import { Alert, Button, ConfigProvider, Descriptions, Form, Input, Modal, Select, Spin, Table, Tag } from 'antd';
+import { Alert, Button, Descriptions, Form, Input, Modal, Select, Spin, Table, Tag } from 'antd';
 import { useState } from 'react';
 import { roleService, type RolePageQuery } from '@/domains/iam/services/roleService';
 import { DATA_SCOPE, DATA_SCOPE_VALUE_ENUM, ROLE_TYPE_VALUE_ENUM, type SysRole } from '@/domains/iam/types';
 import { ListPagination } from '@/shared/components/ListPagination';
 import { PageLayout } from '@/shared/components/PageLayout';
+import { TableText } from '@/shared/components/TableText';
 import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
-import { listButtonConfig, systemListPageTheme } from '@/shared/theme';
+import styles from './index.less';
 
 type Filters = Pick<RolePageQuery, 'name' | 'code' | 'status' | 'type'>;
 const scopeLabel = (value: number) => DATA_SCOPE_VALUE_ENUM[value as keyof typeof DATA_SCOPE_VALUE_ENUM]?.text;
@@ -23,7 +24,6 @@ function RoleDetailModal({ id, onClose }: { id: number; onClose: () => void }) {
   const { result, retry } = useReadQuery(roleService.get, id);
   const role = 'data' in result ? result.data : undefined;
   return <Modal open centered width={710} title="角色详情" className="jumoon-dialog" onCancel={onClose}
-    styles={{ mask: { backgroundColor: 'rgba(27, 33, 68, 0.36)' } }}
     footer={<Button type="primary" onClick={onClose}>关闭</Button>}>
     {result.loading && <Spin />}
     {'error' in result && <Alert type="error" message={result.error} action={<Button onClick={retry}>重试</Button>} />}
@@ -50,7 +50,7 @@ export default function SystemRolePage() {
   const { result, retry } = useReadQuery(roleService.page, query);
   const page = 'data' in result ? result.data : undefined;
   const search = (values: Filters) => setQuery({ ...values, pageNo: 1, pageSize: query.pageSize });
-  return <ConfigProvider button={listButtonConfig} theme={systemListPageTheme}>
+  return <>
     <PageLayout className="jumoon-directory" title="角色管理">
       <Form form={form} className="jumoon-directory-filters" onFinish={search}>
         <Form.Item name="name"><Input allowClear aria-label="角色名称" placeholder="角色名称" /></Form.Item>
@@ -65,18 +65,19 @@ export default function SystemRolePage() {
         <h2>角色管理</h2>
         {result.loading && <div className="jumoon-directory-loading"><Spin /></div>}
         {'error' in result && <Alert type="error" message="角色加载失败" description={result.error} action={<Button onClick={retry}>重试</Button>} />}
-        {page && <><div className="jumoon-table-scroll"><Table<SysRole> rowKey="id" dataSource={page.list} pagination={false}
+        {page && <><div className="jumoon-table-scroll" role="region" aria-label="角色列表" tabIndex={0}>
+          <Table<SysRole> rowKey="id" dataSource={page.list} pagination={false}
           locale={{ emptyText: '暂无符合条件的角色' }} columns={[
             { title: '名称', dataIndex: 'name' }, { title: '编码', dataIndex: 'code' },
             { title: '类型', dataIndex: 'type', render: typeLabel }, { title: '数据范围', dataIndex: 'dataScope', render: scopeLabel },
             { title: '排序', dataIndex: 'sort', width: 72 }, { title: '状态', dataIndex: 'status', render: roleStatus },
-            { title: '备注', dataIndex: 'remark', ellipsis: true, render: value => value || '—' },
-            { title: '操作', width: 86, render: (_, row) => <Button type="link" onClick={() => setSelected(row.id)}>查看</Button> },
+            { title: '备注', dataIndex: 'remark', render: value => <TableText className={styles.remark}>{value || '—'}</TableText> },
+            { title: '操作', render: (_, row) => <Button type="link" onClick={() => setSelected(row.id)}>查看</Button> },
           ]} /></div>
           <ListPagination current={query.pageNo} total={page.total} pageSize={query.pageSize}
-            onChange={pageNo => setQuery({ ...query, pageNo })} /></>}
+            onChange={(pageNo, pageSize) => setQuery({ ...query, pageNo, pageSize })} /></>}
       </section>
     </PageLayout>
     {selected !== undefined && <RoleDetailModal id={selected} onClose={() => setSelected(undefined)} />}
-  </ConfigProvider>;
+  </>;
 }

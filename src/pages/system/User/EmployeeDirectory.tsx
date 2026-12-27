@@ -3,6 +3,7 @@ import { t as label } from '@/shared/messages';
 import { useAccess, useModel } from '@umijs/max';
 import { EmployeeEditModal } from '@/domains/iam/components/EmployeeEditModal';
 import { IdentityCell } from '@/domains/iam/components/IdentityCell';
+import { TableText } from '@/shared/components/TableText';
 import { ResetPasswordModal } from '@/domains/iam/components/ResetPasswordModal';
 import { PlusOutlined } from '@ant-design/icons';
 import { ListPagination } from '@/shared/components/ListPagination';
@@ -10,11 +11,11 @@ import { PageLayout } from '@/shared/components/PageLayout';
 import { Permission } from '@/shared/components/Permission';
 import { UserFormModal } from '@/domains/iam/components/UserFormModal';
 import { useReadQuery } from '@/shared/hooks/useReadQuery';
+import { useShortSelect } from '@/shared/hooks/useShortSelect';
 import { useAsyncAction } from '@/shared/hooks/useAsyncAction';
 import {
   Alert,
   Button,
-  ConfigProvider,
   Form,
   Input,
   Modal,
@@ -22,7 +23,6 @@ import {
   Spin,
   Table,
   Tag,
-  type ThemeConfig,
 } from 'antd';
 import { formatBeijingTime } from '@/shared/utils/beijingTime';
 import { useEffect, useState } from 'react';
@@ -32,7 +32,6 @@ import type { SysUser } from '@/domains/iam/types';
 import type { PageResult } from '@/shared/api/types';
 import { DEFAULT_PAGE_SIZE } from '@/shared/constants/pagination';
 import { isApiError } from '@/shared/api/client';
-import { listButtonConfig, listPageTheme } from '@/shared/theme';
 import styles from './directory.less';
 
 type Filters = Pick<UserPageQuery, 'email' | 'nickname' | 'roleId' | 'status'>;
@@ -41,13 +40,9 @@ type DirectoryState =
   | { status: 'ready'; page: PageResult<SysUser> }
   | { status: 'failed'; reason: string; denied: boolean };
 
-const employeeDirectoryTheme: ThemeConfig = {
-  components: { Pagination: { itemSize: 32 }, Button: { primaryShadow: 'none' } },
-  token: { ...listPageTheme.token, colorText: '#253047' },
-};
-
 export default function EmployeeDirectory() {
   const [form] = Form.useForm<Filters>();
+  const roleMenu = useShortSelect();
   const access = useAccess();
   const { setInitialState } = useModel('@@initialState');
   const [deleteTarget, setDeleteTarget] = useState<SysUser>();
@@ -93,7 +88,7 @@ export default function EmployeeDirectory() {
   const enabled = label('system.user.enabled');
   const disabled = label('common.disabled');
   return (
-    <ConfigProvider button={listButtonConfig} theme={employeeDirectoryTheme}>
+    <>
       <PageLayout
         className="jumoon-directory"
         title={title}
@@ -129,6 +124,7 @@ export default function EmployeeDirectory() {
             help={'error' in roles ? <span role="alert">{label('system.user.rolesFailed')} <Button type="link" onClick={retryRoles}>{label('auth.retry')}</Button></span> : undefined}
           >
             <Select
+              {...roleMenu}
               allowClear
               aria-label={label('system.user.roles')}
               placeholder={label('system.user.roles')}
@@ -200,7 +196,7 @@ export default function EmployeeDirectory() {
                       title: label('system.user.roles'),
                       dataIndex: 'roleNames',
                       width: '19%',
-                      render: (names: string[]) => names?.join('、') || '—',
+                      render: (names: string[]) => <TableText>{names?.join('、') || '—'}</TableText>,
                     },
                     {
                       title: label('common.status'),
@@ -239,22 +235,14 @@ export default function EmployeeDirectory() {
                 current={query.pageNo}
                 pageSize={query.pageSize}
                 total={page?.total ?? 0}
-                showSizeChanger={(page?.total ?? 0) > DEFAULT_PAGE_SIZE}
-                pageSizeOptions={[DEFAULT_PAGE_SIZE, 50, 100]}
-                onChange={(current, size) =>
-                  setQuery({
-                    ...query,
-                    pageNo: size === query.pageSize ? current : 1,
-                    pageSize: size,
-                  })
-                }
+                onChange={(pageNo, pageSize) => setQuery({ ...query, pageNo, pageSize })}
               />
             </>
           )}
         </section>
       </PageLayout>
-      {deleteTarget && <Modal open centered width={584} className="jumoon-dialog" styles={{ mask:{ background:'rgba(27,33,68,.4)' } }} title="确认删除用户？" closable={false}
-        okText="确认删除" cancelText="取消" okButtonProps={{ danger:true,style:{ background:'#a13d4d', borderColor:'#1b2144', minWidth:116 } }} confirmLoading={saving} cancelButtonProps={{ disabled:saving }}
+      {deleteTarget && <Modal open centered width={584} className="jumoon-dialog" title="确认删除用户？" closable={false}
+        okText="确认删除" cancelText="取消" okButtonProps={{ danger:true,style:{ minWidth:116 } }} confirmLoading={saving} cancelButtonProps={{ disabled:saving }}
         onCancel={() => { if (!saving) setDeleteTarget(undefined); }} onOk={async () => {
           if (saving || !await run(() => userService.remove(deleteTarget.id), '用户已删除')) return;
           setDeleteTarget(undefined);
@@ -286,6 +274,6 @@ export default function EmployeeDirectory() {
           setQuery(current => ({ ...current }));
         }}
       />
-    </ConfigProvider>
+    </>
   );
 }

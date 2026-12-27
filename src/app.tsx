@@ -5,7 +5,7 @@ import { observeSessionChange } from '@/domains/iam/hooks/useAuth';
 import StaffGate from '@/domains/iam/components/StaffGate';
 import { staffMenus, layoutMenus } from '@/domains/iam/utils/staffMenus';
 import type { RequestConfig, RunTimeLayoutConfig } from '@umijs/max';
-import { Link, history } from '@umijs/max';
+import { NavLink, history } from '@umijs/max';
 import type { ReactNode } from 'react';
 import { ConfigProvider, message } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
@@ -17,13 +17,14 @@ import type { PermissionInfo } from '@/domains/iam/types';
 import { t } from '@/shared/messages';
 import { refreshAccessToken, redirectToLogin } from '@/shared/api/authSession';
 import { clearTokens, getAccessToken, getSession } from '@/shared/utils/storage';
-import { appTheme } from '@/shared/theme';
+import { applyTheme, appTheme, colors } from '@/shared/theme';
 
+applyTheme(document.documentElement);
 document.documentElement.lang = 'zh-CN';
 dayjs.locale('zh-cn');
 
 export function rootContainer(children: ReactNode) {
-  return <ConfigProvider locale={zhCN} theme={appTheme}>{children}</ConfigProvider>;
+  return <ConfigProvider button={{ autoInsertSpace: false }} locale={zhCN} theme={appTheme}>{children}</ConfigProvider>;
 }
 
 window.addEventListener('storage', observeSessionChange);
@@ -66,24 +67,29 @@ export const layout: RunTimeLayoutConfig = ({ initialState }) => {
     pure: !loggedIn,
     navTheme: 'light',
     siderWidth: 216,
+    // 侧栏在布局内吸顶，由它自身撑开正文，避免固定模式额外渲染一个独立变宽的占位元素。
+    fixSiderbar: false,
     className: 'jumoon-staff-layout',
     collapsedButtonRender: false,
     childrenRender: (dom) => <StaffGate>{dom}</StaffGate>,
     unAccessible: <StaffGate denied />,
     token: {
       sider: {
-        colorMenuBackground: '#1b2144',
-        colorTextMenu: '#dbd7ea',
-        colorTextMenuTitle: '#fff',
-        colorTextMenuSelected: '#fff',
-        colorBgMenuItemSelected: '#2d345b',
-        colorTextMenuActive: '#fff',
-        colorTextMenuSecondary: '#dbd7ea',
+        colorMenuBackground: colors.pale,
+        colorTextMenu: colors.text,
+        colorTextMenuTitle: colors.text,
+        colorTextMenuSelected: colors.primary,
+        colorBgMenuItemSelected: colors.selected,
+        colorTextMenuActive: colors.primary,
+        colorTextMenuSecondary: colors.muted,
       },
     },
 
     logo: <img src={logo} alt="" />,
     title: 'JUMOON',
+    menuHeaderRender: (image, _title, props) => props?.isMobile ? null : (
+      <div className="jumoon-brand">{image}<h1>{props?.title}</h1></div>
+    ),
     menu: {
       locale: false,
       defaultOpenAll: true,
@@ -94,11 +100,12 @@ export const layout: RunTimeLayoutConfig = ({ initialState }) => {
       if (item.isUrl || item.children) {
         return defaultDom;
       }
-      if (item.path && history.location.pathname !== item.path) {
+      if (item.path && (item.isMobile || history.location.pathname !== item.path)) {
+        // 侧栏 Tooltip 在挂载时就需要锚点，NavLink 会同步转发原生链接的 ref。
         return (
-          <Link to={item.path.replace('/*', '')} target={item.target}>
+          <NavLink end to={item.path.replace('/*', '')} target={item.target} onClick={item.isMobile ? item.onClick : undefined}>
             {defaultDom}
-          </Link>
+          </NavLink>
         );
       }
       return defaultDom;
@@ -116,8 +123,10 @@ export const layout: RunTimeLayoutConfig = ({ initialState }) => {
           aria-expanded={!props.collapsed}
           onClick={() => props.onCollapse?.(!props.collapsed)}
         >
-          <SidebarIcon name={props.collapsed ? 'expand' : 'collapse'} />
-          <span className="jumoon-toggle-label" aria-hidden>{t('layout.collapseMenu')}</span>
+          <span className="jumoon-toggle-content" aria-hidden>
+            <SidebarIcon name={props.collapsed ? 'expand' : 'collapse'} />
+            <span className="jumoon-toggle-label">{t('layout.collapseMenu')}</span>
+          </span>
         </button>
         <StaffAccountMenu name={initialState?.name ?? ''} roles={initialState?.permissionInfo?.roles ?? []} />
       </div>

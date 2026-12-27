@@ -7,6 +7,15 @@ import { pagePaths } from '../utils/staffMenus';
 import { getSession } from '@/shared/utils/storage';
 import { t } from '@/shared/messages';
 
+function DevConnectionHint() {
+  const { hostname, port, protocol } = window.location;
+  if (hostname === '127.0.0.1') {
+    return <>本地登录需要与服务配置的地址一致。默认开发地址为{' '}
+      <a href={`${protocol}//localhost:${port}/`}>localhost:{port}</a>。</>;
+  }
+  return <>请检查本地后端和 PostgreSQL 是否运行，并查看 dev:all 终端中的提示。</>;
+}
+
 export default function StaffGate({
   children,
   notFound,
@@ -27,6 +36,7 @@ export default function StaffGate({
         <Result
           status="warning"
           title={t('auth.loadFailed')}
+          subTitle={process.env.NODE_ENV === 'development' && <DevConnectionHint />}
           extra={[
             // Umi caches route access by pathname. Reload to match it with the recovered permissions.
             <Button key="retry" onClick={() => window.location.reload()}>

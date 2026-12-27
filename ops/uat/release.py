@@ -19,9 +19,10 @@ ENV = ROOT.parent / ".env.uat"
 COMPOSE = ROOT / "compose.uat.yaml"
 SITE = Path("/etc/nginx/conf.d/uat.zimage.store.conf")
 STATE = ROOT / "versions.json"
-LEGACY_REVISION = "0017_employee_deletion"
-REVISION = "0018_business_deletion"
-UPGRADE_APPROVAL = ROOT / "approved-0018"
+LEGACY_REVISION = "0018_business_deletion"
+UPGRADE_FROM = {LEGACY_REVISION, "0019_project_creators", "0020_payment_import_matches"}
+REVISION = "0021_import_creator_matches"
+UPGRADE_APPROVAL = ROOT / "approved-0021"
 DOMAIN = "uat.zimage.store"
 PROJECT = "jumoon-uat"
 VOLUME = "jumoon-uat_pgdata"
@@ -198,7 +199,7 @@ def verify_config():
 def image_revision(version):
     # Only a previously accepted image can declare an older schema.
     expected = version.get("revision", REVISION)
-    require(expected == REVISION or (expected == LEGACY_REVISION and version.get("config")),
+    require(expected == REVISION or (expected in UPGRADE_FROM and version.get("config")),
             "unsupported recorded revision")
     return expected
 
@@ -273,14 +274,14 @@ def deploy(candidate, state, repo, rollback=False, *, grant=None):
     os.environ["APP_IMAGE"] = target
     app_id = dc("ps", "--status", "running", "-q", "app")
     running = bool(app_id)
-    upgrade = bool(previous and image_revision(previous) == LEGACY_REVISION and not rollback)
+    upgrade = bool(previous and image_revision(previous) in UPGRADE_FROM and not rollback)
     if upgrade:
         require(UPGRADE_APPROVAL.is_file() and UPGRADE_APPROVAL.read_text().strip() == candidate["sha"],
-                "0018 upgrade requires explicit approval for the merge SHA")
+                "0021 upgrade requires explicit approval for the merge SHA")
     if rollback:
         require(previous and image_revision(candidate) == image_revision(previous),
                 "cross-revision rollback blocked")
-    # A failed first 0018 startup may be retried with an explicitly approved image.
+    # A failed first startup after an upgrade may be retried with an explicitly approved image.
     resume = upgrade and not running
     require(running == bool(previous) or (rollback and previous) or resume,
             "reconcile active app with versions.json before deploying")
@@ -323,7 +324,7 @@ def deploy(candidate, state, repo, rollback=False, *, grant=None):
             require(not previous and marker.is_file(), "unapproved empty database")
             marker.unlink()
             dc("--profile", "migration", "run", "--rm", "-T", "--no-deps", "migrate", timeout=120)
-        expected = LEGACY_REVISION if upgrade and not resume else image_revision(candidate)
+        expected = image_revision(previous) if upgrade and not resume else image_revision(candidate)
         require(revision() == expected, "unexpected database version; migrations blocked")
         if running:
             # The old worker is stopped before the next one starts. Recheck
@@ -338,7 +339,7 @@ def deploy(candidate, state, repo, rollback=False, *, grant=None):
             capacity(START_MIN)
             dc("--profile", "migration", "run", "--rm", "-T", "--no-deps", "--pull", "never",
                "migrate", "alembic", "upgrade", REVISION, timeout=120)
-            require(revision() == REVISION, "0018 migration failed")
+            require(revision() == REVISION, "0021 migration failed")
         switch(candidate)
         save(candidate, previous)
     except SharedHostAtRisk:
@@ -351,7 +352,7 @@ def deploy(candidate, state, repo, rollback=False, *, grant=None):
             if previous:
                 os.environ["APP_IMAGE"] = old_ref
                 require(revision() == image_revision(previous),
-                        "database upgraded; old image blocked, retry approved 0018 release")
+                        "database upgraded; old image blocked, retry approved 0021 release")
                 try:
                     switch(previous)
                     print("Restored", previous["sha"])

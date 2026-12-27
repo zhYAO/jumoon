@@ -62,7 +62,7 @@ class Employee:
 
 assert os.getuid() != 0
 assert json.loads(request("/admin-api/healthz")[1]) == {
-    "ready": True, "version": os.environ["EXPECTED_SHA"], "revision": "0018_business_deletion"}
+    "ready": True, "version": os.environ["EXPECTED_SHA"], "revision": "0021_import_creator_matches"}
 assert request("/__jumoon_uat_vhost")[1].strip() == b"jumoon-uat"
 head, page = request("/login")
 assert head["Cache-Control"] == "no-store" and request("/finance/payments")[1] == page
@@ -117,12 +117,21 @@ email = "operator@example.invalid"
 uid = admin.api("/admin-api/system/user/create", {
     "email": email, "password": pw, "nickname": "UAT", "roleIds": [operator_id], "status": 0})
 employee = Employee(email, pw)
-project = admin.api("/admin-api/project/create", {"name": "Smoke test", "requestId": str(uuid4())})
+project = admin.api("/admin-api/project/create", {"name": "Smoke test", "creatorNames": ["UAT"], "requestId": str(uuid4())})
 assert admin.api("/admin-api/project/page")["total"] == 1
-raw = b"%PDF-" + os.urandom(6 * 1024**2 - 5)
-payment = dict(projectId=project, creatorName="UAT", amount="18.25", currency="USD", method="Wise",
+assert employee.api(f"{PAY}/project-creators?projectId={project}") == ["UAT"]
+
+
+def image_fixture():
+    # Keep the same 6 MiB round trip with a valid PNG cooperation screenshot.
+    pixel = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+    return pixel + os.urandom(6 * 1024**2 - len(pixel))
+
+
+raw = image_fixture()
+payment = dict(projectId=project, creatorName="UAT", payeeName="UAT", amount="18.25", currency="USD", method="Wise",
                payeeInfo="synthetic", requestId=str(uuid4()),
-               attachment={"name": "sample.pdf", "content": base64.b64encode(raw).decode()})
+               attachment={"name": "sample.png", "content": base64.b64encode(raw).decode()})
 rid = admin.api(PAY + "/create", payment)
 assert admin.api(PAY + "/create", payment) == rid
 item = f"{PAY}/{rid}"
@@ -134,8 +143,8 @@ paid = dict(action="pay", version=2, requestId=str(uuid4()), paidAt="2026-01-01T
 assert admin.api(item + "/action", paid, "PUT") == admin.api(item + "/action", paid, "PUT") == rid
 print("Project, approval and idempotent payment OK")
 
-row = dict(number="SMOKE-01", project="Smoke test", applicant=email, creatorName="UAT",
-           amount="12.27", currency="USD", method="Bank", state="待审核", payeeInfo="test")
+row = dict(project="Smoke test", applicant=email, creatorName="UAT",
+           amount="12.27", currency="USD", method="Bank", state="pending", payeeInfo="test")
 sample = workbook("Sample", [row])
 upload = {k: sample[k] for k in ("name", "content")}
 employee.api(EXCEL + "preview", upload, status=403)
@@ -145,8 +154,9 @@ for expected in ("pending", "skip"):
 export = admin.api(EXCEL + "export?view=all")
 book = load_workbook(io.BytesIO(base64.b64decode(export["content"])))
 rows = list(book.active.values)[1:]
-assert sorted(r[4] for r in rows) == [12.27, 18.25]
-assert next(r for r in rows if r[4] == 18.25)[8].strftime("%F %T") == "2026-01-01 10:00:00"
+assert book.sheetnames == ["数据表"] and book.active.max_column == 20
+assert sorted(r[5] for r in rows) == [12.27, 18.25]
+assert next(r for r in rows if r[5] == 18.25)[17].strftime("%F %T") == "2026-01-01 10:00:00"
 temporary = secrets.token_hex(16)
 admin.api("/admin-api/system/user/update-password", dict(id=uid, password=temporary), "PUT")
 employee.api(AUTH + "get-permission-info", status=401)
@@ -159,9 +169,9 @@ del download
 with ThreadPoolExecutor(max_workers=4) as readers:
     for batch in range(3):
         for _ in range(3):
-            raw = b"%PDF-" + os.urandom(6 * 1024**2 - 5)
+            raw = image_fixture()
             payment.update(requestId=str(uuid4()), attachment={
-                "name": "sample.pdf", "content": base64.b64encode(raw).decode()})
+                "name": "sample.png", "content": base64.b64encode(raw).decode()})
             created = admin.api(PAY + "/create", payment)
             assert created != rid
             queries = [readers.submit(admin.api, path) for path in (

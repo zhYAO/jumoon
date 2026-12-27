@@ -23,6 +23,22 @@ def info(client, headers):
     return client.get(COOKIE_PATH + "/get-permission-info", headers=headers)
 
 
+def test_guest_refresh_does_not_query_the_database(employee, monkeypatch):
+    client, *_ = employee
+
+    def unexpected_query(*args, **kwargs):
+        pytest.fail("A guest has no refresh token to look up")
+
+    monkeypatch.setattr(Session, "execute", unexpected_query)
+    path = COOKIE_PATH + "/refresh-token"
+    assert client.post(path, headers={"Origin": "https://other.test"}).status_code == 403
+    for headers in ({}, {"Cookie": f"{COOKIE}="}):
+        response = client.post(path, headers=headers)
+        assert response.status_code == 401
+        assert response.json() == {"code": 401, "msg": "登录已过期，请重新登录", "data": None}
+        assert "set-cookie" not in response.headers
+
+
 def test_zero_menu_refresh_and_logout(employee):
     client, db, uid, credentials = employee
     rid = db.scalar(text("INSERT INTO iam_role(code) VALUES (:code) RETURNING id"), {"code": uuid4().hex})

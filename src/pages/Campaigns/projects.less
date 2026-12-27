@@ -1,0 +1,158 @@
+.search {
+  max-width: 392px;
+  :global(.anticon-search) { color: var(--jumoon-muted); }
+}
+.muted { color: var(--jumoon-muted); }
+.scroll { container-type: inline-size; }
+
+.projects {
+  --list-width: 620px;
+  --name-share: .52;
+  --detail-inset: 82px;
+  width: 100%;
+  min-width: var(--list-width);
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  color: var(--jumoon-text);
+  font-size: 15px;
+  text-align: left;
+  white-space: nowrap;
+
+  col:first-child { width: calc(100% * var(--name-share)); }
+  col:last-child { width: 185px; }
+  th, td { box-sizing: border-box; padding: 6px 16px 6px 0; text-align: left; font-weight: 400; }
+  thead th { background: var(--jumoon-wash); height: 46px; color: var(--jumoon-muted); font-weight: 500; font-size: 14px; }
+  > thead { position: sticky; top: 0; z-index: 1; }
+  > thead, > tbody {
+    > tr > th:first-child { padding-left: 57px; }
+    > tr > :last-child { padding-right: 23px; text-align: right; }
+  }
+  > tbody > tr > :is(th, td) { height: 64px; border-bottom: 1px solid var(--jumoon-rule); }
+  > tbody > tr > th { font-size: 16px; font-weight: 500; }
+  > tbody > tr > :is(th, td) > button:not(:global(.ant-btn)) {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 0;
+    border: none;
+    font: inherit;
+    text-align: left;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    &:hover, &:focus-visible { color: var(--jumoon-primary); }
+    :global(.anticon) { position: absolute; left: -34px; top: calc(50% - 7px); color: var(--jumoon-muted); font-size: 14px; }
+  }
+  .open > th {
+    color: var(--jumoon-primary);
+    font-weight: 600;
+    svg { color: var(--jumoon-primary); }
+  }
+  .actions {
+    white-space: nowrap;
+    button { padding-inline: 0; }
+    > span { display: inline-block; height: 15px; margin: 0 18px; border-left: 1px solid var(--jumoon-line); vertical-align: middle; }
+  }
+  > tbody > tr > td.expansion {
+    padding: 14px 45px 14px var(--detail-inset);
+    border-color: var(--jumoon-line);
+    position: relative;
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 22px auto 20px 57px;
+      width: 1px;
+      background: var(--jumoon-line);
+    }
+
+    .members { max-height: min(540px, 50dvh); overflow: auto; }
+    table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; }
+    thead th { position: sticky; top: 0; z-index: 1; height: 40px; background: var(--jumoon-surface); font-size: 13px; }
+    // 展开区的其他项目与达人数对齐，同时计入左缩进和主表最小宽度。
+    th:first-child {
+      width: 50%;
+      width: ~"calc(max(var(--list-width), 100cqi) * var(--name-share) - var(--detail-inset))";
+    }
+    tr > :last-child { width: 110px; text-align: right; padding-right: 0; }
+    tbody th { font-size: 15px; font-weight: 500; }
+    tbody td, tbody th { padding-block: 2px; height: 49px; border-top: 1px solid var(--jumoon-rule); }
+    button { font-size: 14px; }
+  }
+}
+
+.editor {
+  :global(.ant-modal-content) {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 32px);
+    padding-block: 0;
+  }
+  :global(.ant-modal-header) { margin: 0 -26px 21px; padding: 18px 26px; border-bottom: 1px solid var(--jumoon-line); }
+  :global(.ant-modal-close) { top: 10px; }
+  :global(.ant-modal-body) { display: flex; flex-direction: column; overflow-y: auto; }
+  :global(.ant-form) { display: flex; flex-direction: column; min-height: 304px; }
+  :global(.ant-form) > :not(.suggestions) { flex-shrink: 0; }
+  :global(.ant-modal-footer) { margin-top: 20px; padding: 17px 26px; }
+  :global(.ant-form-item) { margin-bottom: 20px; }
+  :global(.ant-form-item-label) { padding-bottom: 5px; font-weight: 500; }
+  :global(.ant-form-item).creatorField { margin-bottom: 12px; }
+  :global(.anticon-search) { color: var(--jumoon-muted); }
+}
+.summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 30px;
+  strong { font-size: 16px; overflow-wrap: anywhere; }
+  span { flex: none; color: var(--jumoon-muted); }
+}
+.hint { position: absolute; right: 0; top: -27px; color: var(--jumoon-muted); font-size: 13px; }
+.suggestions {
+  @row-height: 42px;
+  min-height: @row-height;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  &:has(> :nth-child(7)) { max-height: (6 * @row-height); }
+  margin-bottom: 18px;
+  border-radius: 6px;
+  background: var(--jumoon-wash);
+  color: var(--jumoon-primary);
+  > div { padding: 10px 13px; }
+  > button, > span {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: @row-height;
+    height: auto;
+    padding: 8px 13px;
+    font-size: 13px;
+    color: var(--jumoon-muted);
+    strong { flex: 1; font-size: 14px; font-weight: 500; text-align: start; white-space: normal; overflow-wrap: anywhere; color: var(--jumoon-text); }
+  }
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  margin-top: 10px;
+  max-height: 164px;
+  overflow: auto;
+  > span {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: 100%;
+    padding-left: 12px;
+    border-radius: 6px;
+    background: var(--jumoon-pale);
+  }
+  b { font-weight: 500; overflow-wrap: anywhere; }
+  small { flex: none; color: var(--jumoon-primary); font-size: 12px; }
+  button { height: 39px; color: var(--jumoon-muted); }
+}
+.note { margin-top: 12px; font-size: 13px; color: var(--jumoon-muted); overflow-wrap: anywhere; }

@@ -1,32 +1,43 @@
 import { apiRequest } from '@/shared/api/client';
 
 export const states = { pending: '待审核', approved: '待付款', returned: '待补充', withdrawn: '已撤回', paid: '已付款' };
-export const methods = ['Bank', 'PayPal', 'Wise', 'Zelle'];
-export const currencies = ['USD', 'CNY', 'EUR', 'GBP', 'JPY', 'HKD', 'SGD', 'AUD', 'CAD'];
+export const methods = ['Bank', 'PayPal', 'Wise', 'Zelle', '万里汇', '支付宝'];
+export const currencies = ['USD', 'CNY', 'EUR', 'GBP', 'JPY', 'HKD', 'SGD', 'AUD', 'CAD', 'MYR', 'VND', 'THB', 'MXN'];
 type PaymentState = keyof typeof states;
 export type ProjectOption = { id: number; name: string };
 export type View = 'mine' | 'queue' | 'all';
-export type Filters = { view: View; projectId?: number; method?: string; state?: PaymentState; keyword?: string; pageNo: number };
+export type Filters = { view: View; projectId?: number; method?: string; state?: PaymentState; keyword?: string; pageNo: number; pageSize: number };
 export type Attachment = { name: string; content: string };
 export type PaymentFilePurpose = 'cooperation' | 'receipt';
-export type PaymentFields = {
-  projectId: number; creatorName: string; amount: string; currency: string; method: string; payeeInfo: string;
-  country?: string; urgent?: boolean; cooperationMonth?: string; remark?: string; attachment?: Attachment;
+export type Cooperation = {
+  creatorName: string;
+  payeeName: string;
+  cooperationDate?: string | null;
+  cooperationCompletedDate?: string | null;
 };
-export type RequestRow = {
+export type PaymentFields = Cooperation & {
+  projectId: number; amount: string; currency: string; method: string; payeeInfo: string;
+  country?: string; urgent?: boolean; remark?: string; attachment?: Attachment;
+};
+export type RequestRow = Cooperation & {
   canDelete: boolean;
   id: number; applicationNo: string; projectId: number; project: string; applicantId: number; applicant: string;
-  creatorName: string; amount: string; currency: string; method: string; state: PaymentState; version: number; createdAt: string | null;
+  amount: string; currency: string; method: string; state: PaymentState; version: number;
+  createdAt: string | null; resubmittedAt?: string | null;
+};
+export type PaymentSnapshot = Omit<PaymentFields, 'projectId' | 'payeeInfo' | 'attachment'> & {
+  project: string; month: string;
 };
 export type RequestDetail = RequestRow & {
   country: string; urgent: boolean; cooperationMonth: string; remark: string; paidAt: string | null; payeeInfo: string | null;
-  files: { purpose: PaymentFilePurpose; name: string }[];
-  history: { action: string; note: string; actor: string; createdAt: string; snapshot: (Omit<PaymentFields,'projectId'|'payeeInfo'> & { project: string; month: string }) | null }[];
+  files: { purpose: PaymentFilePurpose; name: string; type: string }[];
+  history: { action: string; note: string; actor: string; createdAt: string; snapshot: (PaymentSnapshot & { previous?: PaymentSnapshot }) | null }[];
 };
 export type Action = 'withdraw' | 'resubmit' | 'return' | 'approve' | 'pay';
 export type ActionBody = { action: Action; version: number; reason?: string; payment?: PaymentFields; paidAt?: string; receipt?: Attachment };
 const path = '/admin-api/finance/requests';
 export const requests = {
+  projectCreators: (projectId: number) => apiRequest<string[]>(path + '/project-creators', { params: { projectId }, skipErrorToast: true }),
   page: (params: Filters) => apiRequest<{ list: RequestRow[]; total: number; projects: ProjectOption[] }>(path + '/page', { params, skipErrorToast: true }),
   remove: (id: number, version: number) => apiRequest<boolean>(path + '/' + id, {
     method: 'DELETE', params: { version }, skipErrorToast: true,
@@ -34,7 +45,9 @@ export const requests = {
   detail: (id: number) => apiRequest<RequestDetail>(path + '/' + id, { skipErrorToast: true }),
   create: (data: PaymentFields, requestId: string) => apiRequest<number>(path + '/create', { method: 'POST', data: { ...data, requestId }, timeout: 0, skipErrorToast: true }),
   act: (id: number, data: ActionBody, requestId: string) => apiRequest<number>(path + '/' + id + '/action', { method: 'PUT', data: { ...data, requestId }, timeout: 0, skipErrorToast: true }),
-  file: (id: number, purpose: PaymentFilePurpose) => apiRequest<Attachment & { type: string }>(path + '/' + id + '/file/' + purpose, { timeout: 0 }),
+  file: (id: number, purpose: PaymentFilePurpose) => apiRequest<Attachment & { type: string }>(
+    path + '/' + id + '/file/' + purpose, { timeout: 0, skipErrorToast: true },
+  ),
 };
 
 export function readFile(file: File): Promise<Attachment> {

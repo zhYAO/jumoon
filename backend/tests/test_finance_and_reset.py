@@ -49,7 +49,7 @@ def test_finance_project_currency_and_record_visibility(employee):
     totals = client.get(SUMMARY, headers=headers, params=query).json()["data"]
     assert totals["total"] == "30.30" and totals["count"] == 2
     assert totals["months"] == [{"name":"2026-12","amount":"30.30"}]
-    assert totals["methods"] == [{"name":"PayPal","amount":"30.30"}]
+    assert totals["methods"] == [{"name":"PayPal","amount":"30.30","count":2}]
     assert client.get(SUMMARY, headers=headers, params={**query,"currency":"EUR"}).json()["data"]["total"] == '3.00'
     assert client.get(PAID, headers=headers, params={**query,"keyword":"无此记录"}).json()["data"]["total"] == 0
 
@@ -87,18 +87,21 @@ def test_finance_overview_keeps_currencies_and_visible_records_separate(employee
     query = {"projectId": "all", "currency": "all"}
     overview = read(SUMMARY)
     assert overview == read(SUMMARY, **query)
-    assert (overview["projectId"], overview["currency"], overview["currencies"]) == ("all", "all", ["JPY", "USD"])
+    assert (overview["projectId"], overview["currency"], overview["currencies"]) == ("all", "all", ["USD", "JPY"])
+    assert read(SUMMARY, projectId=empty)["currencies"] == []
+    assert read(SUMMARY, projectId=first)["currencies"] == ["USD"]
+    assert read(SUMMARY, projectId=second, currency="JPY")["currencies"] == ["USD", "JPY"]
     assert (overview["total"], overview["count"], overview["months"], overview["methods"]) == ("0.00", 3, [], [])
     jpy, usd = overview["byCurrency"]
     assert jpy == {
         "currency": "JPY", "total": "90071992547409.93", "count": 1,
         "months": [{"name": "2026-11", "amount": "90071992547409.93"}],
-        "methods": [{"name": "Bank", "amount": "90071992547409.93"}],
+        "methods": [{"name": "Bank", "amount": "90071992547409.93", "count": 1}],
     }
     assert usd == {
         "currency": "USD", "total": "0.30", "count": 2,
         "months": [{"name": "2026-10", "amount": "0.10"}, {"name": "2026-11", "amount": "0.20"}],
-        "methods": [{"name": "Bank", "amount": "0.10"}, {"name": "Wise", "amount": "0.20"}],
+        "methods": [{"name": "Bank", "amount": "0.10", "count": 1}, {"name": "Wise", "amount": "0.20", "count": 1}],
     }
     assert read(SUMMARY, projectId="all", currency="USD")["total"] == "0.30"
     assert read(SUMMARY, projectId=first, currency="all")["byCurrency"] == [
@@ -122,8 +125,34 @@ def test_finance_overview_keeps_currencies_and_visible_records_separate(employee
     assert client.get(SUMMARY, headers=headers, params={**query, "currency": "CNY"}).status_code == 404
 
     role(db, uid, "manager")
-    assert read(SUMMARY, **query)["currencies"] == ["CNY", "JPY", "USD"]
+    assert read(SUMMARY, **query)["currencies"] == ["USD", "JPY", "CNY"]
     assert read(PAID, **query)["total"] == 4
+
+
+def test_finance_overview_beijing_year_boundary_leap_day_and_gaps(employee):
+    client, db, uid, credentials = employee
+    role(db, uid, "finance")
+    headers = auth(client, credentials)
+    pid = db.scalar(text("INSERT INTO finance_project(name,owner_id) VALUES ('跨年',:uid) RETURNING id"), {"uid": uid})
+    payments = [
+        ("2023-12-31T15:59:59Z", "0.01", "2023-12-31"),
+        ("2023-12-31T16:00:00Z", "1.00", "2024-01-01"),
+        ("2024-02-29T15:59:59Z", "2.00", "2024-02-29"),
+        ("2024-02-29T16:00:00Z", "3.00", "2024-03-01"),
+        ("2025-12-31T16:00:00Z", "4.00", "2026-01-01"),
+    ]
+    db.execute(text("""INSERT INTO finance_paid_payment(application_no,project_id,creator_name,
+        applicant_id,recorded_by,currency,amount,method,paid_at)
+        VALUES (:no,:pid,'达人',:uid,:uid,'EUR',:amount,'Bank',:paid_at)"""),
+        [{"no": uuid4().hex, "uid": uid, "pid": pid, "amount": amount, "paid_at": paid_at}
+         for paid_at, amount, _ in payments])
+    query = {"projectId": pid, "currency": "EUR"}
+    summary = client.get(SUMMARY, headers=headers, params=query).json()["data"]
+    assert (summary["total"], summary["count"]) == ("10.01", 5)
+    assert summary["months"] == [{"name": day[:7], "amount": amount} for _, amount, day in payments]
+    for _, amount, day in payments:
+        page = client.get(PAID, headers=headers, params={**query, "paidOn": day}).json()["data"]
+        assert page["total"] == 1 and page["list"][0]["amount"] == amount
 
 
 def test_protected_password_reset_revokes_sessions(employee):

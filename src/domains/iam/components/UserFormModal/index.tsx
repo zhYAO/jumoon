@@ -31,7 +31,6 @@ export function UserFormModal({
     <Modal
       title={fm('system.user.create')}
       className="jumoon-dialog"
-      styles={{ mask: { backgroundColor: 'rgba(27, 33, 68, 0.36)' } }}
       centered
       width={710}
       okText={fm('system.user.saveAccount')}

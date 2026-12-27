@@ -5,5 +5,5 @@ import { getMenuIconItem } from './menuIcons';
 export function renderMenuIcon(raw?: string | null, props?: { style?: React.CSSProperties }) {
   const item = getMenuIconItem(raw);
   if (!item) return undefined;
-  return React.createElement(item.Icon, props);
+  return React.createElement(item.Icon, { 'aria-hidden': true, ...props });
 }

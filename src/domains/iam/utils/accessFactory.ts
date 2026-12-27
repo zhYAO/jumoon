@@ -9,6 +9,7 @@ export function buildAccessMap(info?: PermissionInfo | null) {
   return {
     canRequestPayment: has('finance:request:create'),
     canReviewPayment: has('finance:request:review'),
+    canDeletePaidPayment: superAdmin,
     canImportPayments: has('finance:request:import'),
     canExportPayments: has('finance:request:export'),
     canProjectCreate: has('project:create'),

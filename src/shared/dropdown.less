@@ -1,9 +1,9 @@
 :root {
-  --jumoon-option-hover-bg: #f3f0f7;
-  --jumoon-option-selected-bg: #1b2144;
-  --jumoon-option-selected-hover-bg: #2d345b;
-  --jumoon-option-selected-color: #fff;
-  --jumoon-option-outline: #9281b4;
+  --jumoon-option-hover-bg: var(--jumoon-wash);
+  --jumoon-option-selected-bg: var(--jumoon-pale);
+  --jumoon-option-selected-hover-bg: var(--jumoon-selected);
+  --jumoon-option-selected-color: var(--jumoon-primary);
+  --jumoon-option-outline: var(--jumoon-accent);
 }
 
 .ant-select-dropdown {
@@ -16,7 +16,10 @@
     // Ant Design uses the primary color for the multiselect check independently of option text.
     .ant-select-item-option-state { color: inherit; }
 
-    &.ant-select-item-option-active { background-color: var(--jumoon-option-selected-hover-bg); }
+    &.ant-select-item-option-active {
+      background-color: var(--jumoon-option-selected-hover-bg);
+      color: var(--jumoon-option-selected-color);
+    }
   }
 }
 
@@ -59,8 +62,62 @@
 }
 
 .ant-picker-dropdown {
+  // 侧栏收展会改变输入框的横向位置，区间日历在中等宽度下居中，避免向任一侧溢出。
+  @media (max-width: 1300px) {
+    &.ant-picker-dropdown-range {
+      inset-inline: 0 !important;
+      margin-inline: auto;
+      width: max-content;
+    }
+  }
+
+  // 双月放不下时只展示首月。rc-picker 在首月用内联样式隐藏了前进按钮。
+  @media (max-width: 824px) {
+    .ant-picker-panels > .ant-picker-panel + .ant-picker-panel { display: none; }
+    .ant-picker-panels > .ant-picker-panel:first-child {
+      .ant-picker-header-next-btn, .ant-picker-header-super-next-btn { visibility: visible !important; }
+    }
+  }
+
+  @media (max-width: 640px), (max-height: 480px) {
+    // 付款弹窗本身可以滚动，锚点上下都可能放不下日历。覆盖浮层计算的行内坐标。
+    position: fixed;
+    inset: 0 !important;
+    margin: auto;
+    width: max-content;
+    height: max-content;
+    .ant-picker-panel-container {
+      max-height: calc(100dvh - 32px);
+      overflow-y: auto;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .ant-picker-panel {
+      .ant-picker-date-panel, .ant-picker-month-panel, .ant-picker-year-panel, .ant-picker-decade-panel {
+        max-width: calc(100vw - 64px);
+      }
+      .ant-picker-body { padding-inline: 8px; }
+      .ant-picker-datetime-panel {
+        flex-direction: column;
+        .ant-picker-time-panel {
+          border-inline-start: 0;
+          border-top: 1px solid var(--jumoon-line);
+          .ant-picker-content { height: min(18dvh, 132px); }
+          .ant-picker-time-panel-column { overflow-y: auto; }
+          .ant-picker-time-panel-cell .ant-picker-time-panel-cell-inner {
+            width: auto;
+            padding-inline: 0;
+            text-align: center;
+          }
+        }
+      }
+    }
+  }
+
   .ant-picker-cell-in-view:is(.ant-picker-cell-selected, .ant-picker-cell-range-start, .ant-picker-cell-range-end) {
     &:not(.ant-picker-cell-disabled):hover .ant-picker-cell-inner {
+      color: var(--jumoon-option-selected-color);
       background-color: var(--jumoon-option-selected-hover-bg);
     }
   }
