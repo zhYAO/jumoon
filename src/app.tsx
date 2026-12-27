@@ -5,7 +5,7 @@ import { observeSessionChange } from '@/domains/iam/hooks/useAuth';
 import StaffGate from '@/domains/iam/components/StaffGate';
 import { staffMenus, layoutMenus } from '@/domains/iam/utils/staffMenus';
 import type { RequestConfig, RunTimeLayoutConfig } from '@umijs/max';
-import { Link, history } from '@umijs/max';
+import { NavLink, history } from '@umijs/max';
 import type { ReactNode } from 'react';
 import { ConfigProvider, message } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
@@ -101,10 +101,11 @@ export const layout: RunTimeLayoutConfig = ({ initialState }) => {
         return defaultDom;
       }
       if (item.path && (item.isMobile || history.location.pathname !== item.path)) {
+        // 侧栏 Tooltip 在挂载时就需要锚点，NavLink 会同步转发原生链接的 ref。
         return (
-          <Link to={item.path.replace('/*', '')} target={item.target} onClick={item.isMobile ? item.onClick : undefined}>
+          <NavLink end to={item.path.replace('/*', '')} target={item.target} onClick={item.isMobile ? item.onClick : undefined}>
             {defaultDom}
-          </Link>
+          </NavLink>
         );
       }
       return defaultDom;
